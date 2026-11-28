@@ -3,6 +3,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { GlowShape, SEV_CLASS, gradeClass } from '@/components/glow'
+import { POSTS } from '../blog/_data'
+
+const RECENT_POSTS = POSTS
+  .filter((p) => !p.draft)
+  .slice()
+  .sort((a, b) => b.date.localeCompare(a.date))
+  .slice(0, 4)
 
 interface CohortStats { total: number; graded: number; dOrF: number }
 
@@ -405,6 +412,27 @@ export default function AuditPage() {
         <p className="mt-6 text-center text-sm text-ink-mute">
           Methodology is public: <Link href="/scanning" className="text-[#ffb38a] hover:text-white">what we read and never do</Link> · <Link href="/docs" className="text-[#ffb38a] hover:text-white">every check</Link> · <Link href="/leaderboard" className="text-[#ffb38a] hover:text-white">see how the public registry grades today</Link>
         </p>
+      </section>
+
+      {/* ── latest from the blog ──────────────────────────────── */}
+      <section className="relative z-10 mx-auto max-w-6xl px-5 pt-24 sm:px-8">
+        <div className="flex items-end justify-between gap-6">
+          <h2 className="text-[clamp(32px,5vw,48px)] leading-none">latest from the blog</h2>
+          <Link href="/blog" className="text-sm text-[#ffb38a] hover:text-white">all posts →</Link>
+        </div>
+        <div className="mt-10 grid gap-3 sm:grid-cols-2">
+          {RECENT_POSTS.map((p) => (
+            <Link
+              key={p.slug}
+              href={`/blog/${p.slug}`}
+              className="g-glass flex flex-col gap-2 rounded-[18px] p-6 hover:border-white/20"
+            >
+              <span className="font-mono text-[11px] text-[#ffb38a]">{p.date} · {p.readingMinutes} min</span>
+              <span className="font-display text-xl leading-tight">{p.title}</span>
+              <span className="text-sm leading-relaxed text-ink-soft">{p.summary}</span>
+            </Link>
+          ))}
+        </div>
       </section>
 
       {/* ── waitlist ─────────────────────────────────────────── */}
