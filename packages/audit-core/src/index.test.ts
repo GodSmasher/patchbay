@@ -29,10 +29,10 @@ describe('auditSnapshot', () => {
   it('returns zero findings on a clean snapshot', () => {
     const snap: TargetSnapshot = {
       kind: 'remote-url',
-      target: 'https://x',
+      target: 'https://x/mcp',
       capturedAt: '',
       remote: {
-        url: 'https://x',
+        url: 'https://x/mcp',
         reachable: true,
         usesTls: true,
         initializeOk: true,
