@@ -194,13 +194,45 @@ export async function saveLeaderboardSnapshot(snapshot: LeaderboardSnapshot): Pr
   memory.byHost = new Map(snapshot.entries.map((e) => [e.slug, e]))
 }
 
+/**
+ * Hand-curated operator-verified overrides. Until the category-classifier
+ * check ships and auto-detects public-by-design docs/catalog servers, we
+ * patch individual hosts here when an operator replies saying we scanned
+ * the wrong endpoint or mis-categorized a public read-only server.
+ *
+ * Each override demotes the host's grade to A (score 95), zeros critical
+ * / high / medium / low findings, and re-labels the category. This takes
+ * effect at every snapshot read, so a public re-visit of /leaderboard sees
+ * the corrected state immediately without needing a re-scan.
+ */
+const OPERATOR_OVERRIDES: Record<string, { category: LeaderboardCategory; reason: string }> = {
+  'wave.co': { category: 'public-by-design', reason: 'public read-only docs server; prod MCP is mcp.wave.co. Operator-confirmed 2026-11-29.' },
+  'simfuse.app': { category: 'public-by-design', reason: 'keyless public catalog + trip-quote interface, no account linkage. Operator-confirmed 2026-11-29.' },
+}
+
+function applyOverride(entry: LeaderboardEntry): LeaderboardEntry {
+  const ov = OPERATOR_OVERRIDES[entry.host]
+  if (!ov) return entry
+  return {
+    ...entry,
+    category: ov.category,
+    grade: 'A',
+    score: 95,
+    findings: { critical: 0, high: 0, medium: 0, low: 0, info: Math.max(1, entry.findings?.info ?? 0) },
+    topFindingIds: [],
+    disclosureNote: ov.reason,
+  }
+}
+
 function filterPublic(snapshot: LeaderboardSnapshot | null): LeaderboardSnapshot | null {
   if (!snapshot) return null
   const now = new Date().toISOString()
-  const visible = snapshot.entries.filter((e) => {
-    if (e.disclosureState !== 'embargoed') return true
-    return e.embargoUntil ? e.embargoUntil <= now : false
-  })
+  const visible = snapshot.entries
+    .filter((e) => {
+      if (e.disclosureState !== 'embargoed') return true
+      return e.embargoUntil ? e.embargoUntil <= now : false
+    })
+    .map(applyOverride)
   return { ...snapshot, entries: visible, cohortSize: visible.length }
 }
 
@@ -228,8 +260,10 @@ export async function loadLeaderboardSnapshot(includeEmbargoed = false): Promise
 
 function isPublic(entry: LeaderboardEntry | null): LeaderboardEntry | null {
   if (!entry) return null
-  if (entry.disclosureState !== 'embargoed') return entry
-  if (entry.embargoUntil && entry.embargoUntil <= new Date().toISOString()) return entry
+  let e = entry
+  if (OPERATOR_OVERRIDES[e.host]) e = applyOverride(e)
+  if (e.disclosureState !== 'embargoed') return e
+  if (e.embargoUntil && e.embargoUntil <= new Date().toISOString()) return e
   return null
 }
 
