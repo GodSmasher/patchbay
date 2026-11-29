@@ -1,5 +1,5 @@
 import type { Check, CheckOutput } from '../types'
-import { hasHeavyWriteTools, hasWriteTools } from './tool-shapes'
+import { hasHeavyWriteTools, hasWriteTools, isReadOnlyCatalog } from './tool-shapes'
 
 /**
  * Methodology metadata — read by scripts/generate-methodology-matrix.mjs
@@ -33,6 +33,29 @@ export const auth001: Check = {
           title: 'Public, documented no-auth pattern',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server publishes /.well-known/ai-catalog.json declaring this is intentional (${r.publicByDesignEvidence ?? 'no-auth posture'}). No fix needed.`,
           fix: 'If this server mutates state on behalf of the caller rather than the end-user (e.g. a broker that signs on behalf of a wallet), the ai-catalog declaration is misleading; serve OAuth 2.1 instead.',
+          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+        },
+      ]
+    }
+
+    // Auto-detect read-only catalog / docs server pattern when the operator
+    // has NOT published the explicit ai-catalog.json declaration. Shipped
+    // 2026-11-29 after two cold-mail recipients (Wave docs endpoint,
+    // SimFuse catalog) replied that AUTH-001 critical was wrong against
+    // their public read-only servers. Medium confidence because the only
+    // signal is tool-name shape; an operator declaration would still be
+    // preferred. If this misses (e.g. the server does mutate state via a
+    // read-shaped tool name like `get_processed_quote`), the operator is
+    // invited to tell us so we can tune the heuristic.
+    if (isReadOnlyCatalog(r.tools)) {
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'info',
+          confidence: 'medium',
+          title: 'Auto-detected public read-only server (no write-shaped tools)',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Every tool name is read-shaped (get / list / search / fetch / read / query / show / describe / view / lookup / find / inspect / explain / no-verb) with zero write-shaped tokens. Treating as public-by-design. If any of these tools actually mutate state, publish /.well-known/ai-catalog.json to document the posture and add a write-shaped tool name for the mutating path.`,
+          fix: 'No fix needed if the server is in fact read-only. If any tool mutates state, rename it to carry the write verb (create_/update_/send_/delete_) so this heuristic re-classifies and the correct severity fires; alternatively serve OAuth 2.1.',
           docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
         },
       ]
