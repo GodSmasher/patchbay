@@ -211,8 +211,13 @@ function filterPublic(snapshot: LeaderboardSnapshot | null): LeaderboardSnapshot
  */
 export async function loadLeaderboardSnapshot(includeEmbargoed = false): Promise<LeaderboardSnapshot | null> {
   if (kvAvailable()) {
-    const snap = await kv.get<LeaderboardSnapshot>(SNAPSHOT_KEY)
-    return includeEmbargoed ? (snap ?? null) : filterPublic(snap ?? null)
+    // KV read swallowed on error: a dead KV (rate-limit / outage) used to
+    // crash the build via prerender failure. Build now completes with an
+    // empty snapshot; runtime fetches populate normally once KV recovers.
+    let snap: LeaderboardSnapshot | null = null
+    try { snap = (await kv.get<LeaderboardSnapshot>(SNAPSHOT_KEY)) ?? null }
+    catch (e) { console.error('[leaderboard-store] snapshot read failed:', e instanceof Error ? e.message : String(e)) }
+    return includeEmbargoed ? snap : filterPublic(snap)
   }
   if (devFileAvailable()) {
     const snap = readDevJson<LeaderboardSnapshot>(devSnapshotPath())
@@ -230,8 +235,10 @@ function isPublic(entry: LeaderboardEntry | null): LeaderboardEntry | null {
 
 export async function loadLeaderboardEntry(slug: string, includeEmbargoed = false): Promise<LeaderboardEntry | null> {
   if (kvAvailable()) {
-    const entry = await kv.get<LeaderboardEntry>(HOST_PREFIX + slug)
-    return includeEmbargoed ? (entry ?? null) : isPublic(entry ?? null)
+    let entry: LeaderboardEntry | null = null
+    try { entry = (await kv.get<LeaderboardEntry>(HOST_PREFIX + slug)) ?? null }
+    catch (e) { console.error('[leaderboard-store] entry read failed:', e instanceof Error ? e.message : String(e)) }
+    return includeEmbargoed ? entry : isPublic(entry)
   }
   if (devFileAvailable()) {
     const entry = readDevJson<LeaderboardEntry>(devHostPath(slug))
