@@ -4,7 +4,6 @@ import { notFound } from 'next/navigation'
 import { GlowShape, SEV_CLASS } from '@/components/glow'
 import {
   loadLeaderboardEntry,
-  loadLeaderboardSnapshot,
   type LeaderboardVerification,
 } from '@/lib/leaderboard-store'
 import { normalizeEntry } from '@/lib/leaderboard-grade'
@@ -51,10 +50,17 @@ export const revalidate = 300
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://patchbay-mcp.dev'
 
+/**
+ * Prerendering 6,225 slugs at build time cost one KV read per slug per
+ * build; Upstash's 500k-request monthly limit got hit on 2026-11-29 and
+ * the deployment went red. Serve dynamically instead and rely on
+ * revalidate=300 + edge cache — a cold slug costs one KV read on first
+ * hit, subsequent hits within 5 min are free. Over ~24h of normal
+ * traffic this is a large multiple fewer KV reads than one full build.
+ */
+export const dynamicParams = true
 export async function generateStaticParams(): Promise<{ slug: string }[]> {
-  const snapshot = await loadLeaderboardSnapshot()
-  if (!snapshot) return []
-  return snapshot.entries.map((e) => ({ slug: e.slug }))
+  return []
 }
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
