@@ -72,3 +72,28 @@ export function hasWriteTools(tools: Array<{ name: string }>): boolean {
 export function hasHeavyWriteTools(tools: Array<{ name: string }>): boolean {
   return tools.some((t) => isHeavyWrite(t.name))
 }
+
+/**
+ * True when a server's tools/list looks like a public read-only catalog
+ * (docs, search index, content lookup): every exposed tool name contains
+ * at least one read verb (get/list/search/read/fetch/query/...) OR carries
+ * no write-shaped token at all. One single write-shaped tool rules this
+ * out, no matter how many read tools surround it.
+ *
+ * Used by AUTH-001 to auto-downgrade the finding from critical to info
+ * when the server didn't explicitly declare /.well-known/ai-catalog.json
+ * public-by-design but shows the shape of a docs/catalog server. This is
+ * the pattern behind the operator complaints on 2026-11-29 (Wave docs
+ * endpoint, SimFuse catalog) where the raw AUTH-001 rule mis-graded the
+ * server F.
+ *
+ * Empty tools list returns false: zero tools proves nothing about intent.
+ */
+export function isReadOnlyCatalog(tools: Array<{ name: string }>): boolean {
+  if (tools.length === 0) return false
+  return tools.every((t) => {
+    const toks = tokens(t.name)
+    if (toks.some((x) => WRITES.has(x))) return false
+    return true
+  })
+}

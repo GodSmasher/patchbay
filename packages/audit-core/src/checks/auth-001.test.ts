@@ -107,4 +107,60 @@ describe('AUTH-001', () => {
     const r = auth001.run(snap({ url: 'https://random-startup.io/mcp', tools: [{ name: 'start_app' }, { name: 'delete_user' }] }))
     expect(r[0]!.severity).toBe('critical')
   })
+
+  describe('auto-detected public read-only catalog', () => {
+    it('docs-shaped tools auto-downgrade to info (medium confidence)', () => {
+      // Wave-style: docs server, every tool is a read.
+      const r = auth001.run(snap({ url: 'https://wave.co/mcp', tools: [
+        { name: 'search_docs' }, { name: 'get_doc_section' }, { name: 'list_api_endpoints' },
+      ] }))
+      expect(r).toHaveLength(1)
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.confidence).toBe('medium')
+      expect(r[0]!.title).toMatch(/Auto-detected public read-only/)
+    })
+
+    it('a single write-shaped tool rules out auto-detect', () => {
+      // SimFuse-style: catalog server, but at least one `create_` tool.
+      // Heuristic refuses to auto-classify; reverts to normal AUTH-001 path.
+      const r = auth001.run(snap({ url: 'https://simfuse.app/mcp', tools: [
+        { name: 'search_trips' }, { name: 'get_quote' }, { name: 'create_checkout_link' },
+      ] }))
+      expect(r[0]!.severity).not.toBe('info')
+    })
+
+    it('empty tools list does NOT take the auto-detect branch', () => {
+      // Empty tools lands in the older !hasWriteTools path (info, "Public
+      // read-only server" title) — NOT the new auto-detect branch (which
+      // would title "Auto-detected ..."). Ensures the stricter title is
+      // reserved for actual tool-shape evidence.
+      const r = auth001.run(snap({ url: 'https://empty.io/mcp', tools: [] }))
+      expect(r).toHaveLength(1)
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.title).not.toMatch(/Auto-detected/)
+    })
+
+    it('explicit ai-catalog.json beats the auto-detect', () => {
+      // publicByDesign branch still fires first (high confidence) even when
+      // tools would also match isReadOnlyCatalog.
+      const r = auth001.run(snap({
+        url: 'https://wave.co/mcp',
+        publicByDesign: true,
+        publicByDesignEvidence: 'ai-catalog.json',
+        tools: [{ name: 'search_docs' }],
+      }))
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.confidence).toBe('high')
+      expect(r[0]!.title).toMatch(/Public, documented/)
+    })
+
+    it('tools with no verb token (just nouns) pass the heuristic', () => {
+      // Edge case: tools named purely by domain noun — no verb at all.
+      // No WRITES token = treat as read-only.
+      const r = auth001.run(snap({ url: 'https://noverb.io/mcp', tools: [
+        { name: 'documents' }, { name: 'sections' }, { name: 'references' },
+      ] }))
+      expect(r[0]!.severity).toBe('info')
+    })
+  })
 })
