@@ -20,6 +20,7 @@ export function SiteFooter() {
         <Link href="/mcp-oauth-checklist" className="hover:text-white">oauth checklist</Link>
         <Link href="/leaderboard" className="hover:text-white">leaderboard</Link>
         <Link href="/blog" className="hover:text-white">blog</Link>
+        <Link href="/pricing" className="hover:text-white">pricing</Link>
         <Link href="/privacy" className="hover:text-white">privacy</Link>
         <a href={GITHUB} target="_blank" rel="noopener noreferrer" className="hover:text-white">github</a>
         <a href={NPM} target="_blank" rel="noopener noreferrer" className="hover:text-white">npm</a>
