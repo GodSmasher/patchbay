@@ -1,0 +1,51 @@
+name: cold-mail-warming
+
+# Daily trigger for the warming-ramp cold-mail cron. Hits the existing
+# /api/cron/cold-mail-warming handler on production. GitHub Actions is the
+# trigger because Vercel Schedules has not been reliably firing this route
+# (observed 0 logs across 48h window as of 2026-11-29). The handler itself
+# is idempotent via each contact's sent_at property, so an accidental
+# double-invocation (Vercel schedule + this workflow both firing) does not
+# duplicate sends.
+#
+# Secret required in GitHub repo settings → Secrets → Actions:
+#   CRON_SECRET — same value as the Vercel env var the handler reads.
+#
+# Schedule: 09:00 UTC Mon-Fri. GitHub cron windows are best-effort; expect
+# ±5 min jitter. Manual trigger via workflow_dispatch for same-day catch-up.
+
+on:
+  schedule:
+    - cron: '0 9 * * 1-5'
+  workflow_dispatch:
+
+concurrency:
+  group: cold-mail-warming
+  cancel-in-progress: false
+
+jobs:
+  fire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: fire warming cron handler
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET not set in repo secrets; aborting"
+            exit 1
+          fi
+          response_file=$(mktemp)
+          http=$(curl -sS -o "$response_file" -w '%{http_code}' \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            --max-time 180 \
+            "https://patchbay-mcp.dev/api/cron/cold-mail-warming")
+          echo "HTTP $http"
+          echo "Response:"
+          cat "$response_file"
+          echo ""
+          if [ "$http" != "200" ]; then
+            echo "Non-200 response; failing the job"
+            exit 1
+          fi
