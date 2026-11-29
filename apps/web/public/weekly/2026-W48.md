@@ -1,58 +1,67 @@
 # Weekly Rescan Report — 2026-W48
 
-**Window:** 2026-11-19 → 2026-11-25 (7 daily sweeps)
-**Captured:** 2026-11-25T12:33:54.324Z
+**Window:** 2026-11-23 → 2026-11-29 (7 daily sweeps)
+**Captured:** 2026-11-29T11:47:34.787Z
 
 ## Executive summary
 
-- **Targets scanned:** 145 (±0 vs 2026-11-19)
-- **Reachable:** 140/145 (96.6%)
-- **Findings end-of-week:** critical 3, high 8, medium 153, low 15, info 19
+- **Targets scanned:** 145 (±0 vs 2026-11-23)
+- **Reachable:** 132/145 (91.0%)
+- **Findings end-of-week:** critical 1, high 132, medium 402, low 16, info 25
 
 ## Severity drift (week-over-week)
 
 | Severity | Start of week | End of week | Delta |
 |---|---:|---:|---:|
-| critical | 3 | 3 | ±0 |
-| high | 8 | 8 | ±0 |
-| medium | 152 | 153 | ▲ +1 |
-| low | 15 | 15 | ±0 |
-| info | 19 | 19 | ±0 |
+| critical | 3 | 1 | ▼ -2 |
+| high | 8 | 132 | ▲ +124 |
+| medium | 153 | 402 | ▲ +249 |
+| low | 15 | 16 | ▲ +1 |
+| info | 19 | 25 | ▲ +6 |
 
 ## Daily trajectory
 
 | Date | Reachable | Critical | High | Medium | Low | Info |
 |---|---:|---:|---:|---:|---:|---:|
-| 2026-11-19 | 140/145 | 3 | 8 | 152 | 15 | 19 |
-| 2026-11-20 | 140/145 | 3 | 8 | 153 | 15 | 19 |
-| 2026-11-21 | 140/145 | 3 | 8 | 153 | 15 | 19 |
-| 2026-11-22 | 140/145 | 3 | 8 | 153 | 15 | 19 |
 | 2026-11-23 | 140/145 | 3 | 8 | 153 | 15 | 19 |
 | 2026-11-24 | 140/145 | 3 | 8 | 153 | 15 | 19 |
 | 2026-11-25 | 140/145 | 3 | 8 | 153 | 15 | 19 |
+| 2026-11-26 | 140/145 | 3 | 8 | 154 | 15 | 19 |
+| 2026-11-27 | 132/145 | 1 | 7 | 145 | 15 | 25 |
+| 2026-11-28 | 132/145 | 1 | 132 | 274 | 16 | 25 |
+| 2026-11-29 | 132/145 | 1 | 132 | 402 | 16 | 25 |
 
 ## Check movement (top 20 by |delta|)
 
 | Check | Start | End | Delta |
 |---|---:|---:|---:|
-| HEADERS-001 | 135 | 136 | ▲ +1 |
-| PROBE-001 | 9 | 9 | ±0 |
+| HEADERS-001 | 136 | 0 | ▼ -136 |
+| HEADERS-001.1 | 0 | 129 | ▲ +129 |
+| HEADERS-001.3 | 0 | 128 | ▲ +128 |
+| RESOURCE-001.5 | 0 | 128 | ▲ +128 |
+| HEADERS-001.5 | 0 | 125 | ▲ +125 |
+| PROBE-001 | 9 | 14 | ▲ +5 |
+| RESOURCE-001 | 5 | 0 | ▼ -5 |
+| RESOURCE-001.1 | 0 | 3 | ▲ +3 |
+| HEADERS-001.8 | 0 | 2 | ▲ +2 |
+| AUTH-007 | 2 | 0 | ▼ -2 |
+| HEADERS-001.7 | 0 | 1 | ▲ +1 |
 | IDENTITY-001 | 9 | 9 | ±0 |
 | AUTH-001 | 8 | 8 | ±0 |
 | TRANSPORT-002 | 6 | 6 | ±0 |
-| RESOURCE-001 | 5 | 5 | ±0 |
 | OAUTH-REVOCATION-001 | 5 | 5 | ±0 |
 | ISS-001 | 5 | 5 | ±0 |
 | AUTH-005 | 5 | 5 | ±0 |
 | DEPRECATED-001 | 4 | 4 | ±0 |
 | SCOPE-001 | 3 | 3 | ±0 |
-| AUTH-007 | 2 | 2 | ±0 |
 | POISONING-001 | 1 | 1 | ±0 |
 
 ## Signals
 
-- **Newly opened during the week:** 1 check types trended up (total 1 findings).
-- **Net findings delta:** +1 across all severities.
+- **Resolved during the week:** 3 check types trended down (total 143 findings).
+- **Newly opened during the week:** 8 check types trended up (total 521 findings).
+- **Reachability drift:** -8 servers (fewer reachable than at week start).
+- **Net findings delta:** +378 across all severities.
 
 ---
 
