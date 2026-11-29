@@ -9,6 +9,7 @@ export const NAV = [
   { href: '/mcp-oauth-checklist', label: 'checklist' },
   { href: '/leaderboard', label: 'leaderboard' },
   { href: '/blog', label: 'blog' },
+  { href: '/pricing', label: 'pricing' },
 ]
 export const GITHUB = 'https://github.com/GodSmasher/patchbay'
 export const NPM = 'https://www.npmjs.com/package/@patchbay-nebius/agent'
@@ -25,7 +26,7 @@ export function SiteHeader() {
         patchbay audit
       </Link>
 
-      <nav aria-label="Main" className="g-glass g-pill hidden items-center gap-9 px-10 py-3 text-[13px] text-ink-soft md:flex">
+      <nav aria-label="Main" className="g-glass g-pill hidden items-center gap-9 px-10 py-3 text-[13px] text-ink-soft lg:flex">
         {NAV.map((n) => (
           <Link
             key={n.href}
@@ -49,7 +50,7 @@ export function SiteHeader() {
         <Link href="/early-access" className="g-btn g-btn-w hidden sm:inline-flex">
           join waitlist
         </Link>
-        <details className="g-menu md:hidden">
+        <details className="g-menu lg:hidden">
           <summary
             aria-label="Menu"
             className="relative z-[60] flex h-11 w-11 cursor-pointer flex-col items-center justify-center gap-[5px] rounded-full border border-white/10 bg-white/5"
