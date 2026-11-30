@@ -164,6 +164,70 @@ describe('AUTH-001', () => {
     })
   })
 
+  describe('operator-declared read-only via tool annotations', () => {
+    it('all tools readOnlyHint:true downgrades to info with medium confidence', () => {
+      const r = auth001.run(snap({
+        url: 'https://docs.acme.com/mcp',
+        tools: [
+          { name: 'search_docs', annotations: { readOnlyHint: true } },
+          { name: 'get_section', annotations: { readOnlyHint: true } },
+        ],
+      }))
+      expect(r).toHaveLength(1)
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.confidence).toBe('medium')
+      expect(r[0]!.title).toMatch(/tool annotations/)
+    })
+
+    it('even write-named tools get the downgrade when all annotated read-only', () => {
+      // Operator asserts semantics via annotation; ANNOTATIONS-001 handles
+      // the name-vs-annotation lie separately.
+      const r = auth001.run(snap({
+        url: 'https://acme.com/mcp',
+        tools: [
+          { name: 'create_bookmark', annotations: { readOnlyHint: true } },
+          { name: 'delete_cache', annotations: { readOnlyHint: true } },
+        ],
+      }))
+      expect(r[0]!.severity).toBe('info')
+    })
+
+    it('does NOT downgrade when any tool has destructiveHint:true', () => {
+      const r = auth001.run(snap({
+        url: 'https://acme.com/mcp',
+        tools: [
+          { name: 'search', annotations: { readOnlyHint: true } },
+          { name: 'delete', annotations: { readOnlyHint: true, destructiveHint: true } },
+        ],
+      }))
+      expect(r[0]!.severity).not.toBe('info')
+    })
+
+    it('does NOT downgrade when any tool lacks annotations', () => {
+      const r = auth001.run(snap({
+        url: 'https://acme.com/mcp',
+        tools: [
+          { name: 'search', annotations: { readOnlyHint: true } },
+          { name: 'create_order' }, // no annotations
+        ],
+      }))
+      expect(r[0]!.severity).not.toBe('info')
+    })
+
+    it('does NOT take the annotation branch when readOnlyHint is not true', () => {
+      // Use a write-shaped name so isReadOnlyCatalog can't downgrade either;
+      // ensures the annotation branch alone wouldn't fire without true.
+      const r = auth001.run(snap({
+        url: 'https://acme.com/mcp',
+        tools: [
+          { name: 'create_order', annotations: { readOnlyHint: false } },
+        ],
+      }))
+      expect(r[0]?.severity).not.toBe('info')
+      expect(r[0]?.title ?? '').not.toMatch(/tool annotations/)
+    })
+  })
+
   describe('PRM declares no-OAuth posture (RFC 9728)', () => {
     it('Sweepless-style PRM downgrades AUTH-001 to info even with write tools', () => {
       // The signal is the PRM itself, not tool-name shape. A server that
