@@ -319,7 +319,7 @@ const JSON_LD = {
   headline: 'Methodology and sources',
   description: DESCRIPTION,
   url: 'https://patchbay-mcp.dev/methodology',
-  dateModified: '2026-11-28',
+  dateModified: '2026-11-30',
   author: { '@type': 'Organization', name: 'patchbay' },
 }
 
@@ -331,7 +331,7 @@ export default function MethodologyPage() {
         <h1 className="text-3xl font-semibold text-ink">Methodology and sources</h1>
 
         <div className="mt-6 rounded border-l-4 border-ink-mute bg-paper-card px-5 py-4 text-sm text-ink-soft">
-          <p><strong className="text-ink">Last reviewed:</strong> 2026-11-28. <strong className="text-ink">Next scheduled review:</strong> 2027-02-28 (quarterly).</p>
+          <p><strong className="text-ink">Last reviewed:</strong> 2026-11-30. <strong className="text-ink">Next scheduled review:</strong> 2027-02-28 (quarterly).</p>
           <p className="mt-2">The check-source matrix is kept in sync with the actual check code on every PR via CI gate. Deep-dive sections, scoring, and gaps lists are reviewed quarterly. Changelog at bottom.</p>
         </div>
 
@@ -443,6 +443,9 @@ export default function MethodologyPage() {
           </p>
           <p className="mt-3 text-ink-soft">
             Known limitation: a tool named <code>get_user_profile</code> that internally mutates state (sends a notification, logs an event) will not fire AUTH-001 because the verb doesn&apos;t match. We mitigate this by complementing with ANNOTATIONS-001 which checks the server-declared <code>readOnlyHint</code> and <code>destructiveHint</code> against the name.
+          </p>
+          <p className="mt-3 text-ink-soft">
+            Auto-downgrades before the matrix runs: (1) the server publishes <code>/.well-known/ai-catalog.json</code> declaring a public-by-design posture, (2) the server&apos;s Protected Resource Metadata declares no OAuth (<code>authorization_servers</code> and <code>bearer_methods_supported</code> both empty per RFC 9728 — a conformant &quot;no OAuth flow applies here&quot; signal), or (3) every tool name token-matches a read verb with zero write-shaped tokens. In any of those cases AUTH-001 returns info, not critical.
           </p>
 
           <h3 className="mt-10 text-lg font-semibold text-ink">RESOURCE-001: no Protected Resource Metadata</h3>
@@ -609,6 +612,8 @@ export default function MethodologyPage() {
         <section className="mt-12">
           <h2 className="text-xl font-semibold text-ink">Changelog</h2>
           <ul className="mt-3 list-disc pl-6 space-y-1 text-ink-soft">
+            <li>2026-11-30: AUTH-001 / AUTH-003 / AUTH-005 now respect the RFC 9728 no-OAuth signal — a server that serves Protected Resource Metadata with empty <code>authorization_servers</code> and empty <code>bearer_methods_supported</code> is treated as conformantly declaring "no OAuth flow applies here". PKCE-advertisement and client-registration checks were firing against such servers even though those OAuth-flow details are moot; they now skip. AUTH-001 downgrades to info with high confidence on the same signal. Shipped after a reply from Sweepless in Seattle surfaced the exact gap on 2026-11-30.</li>
+            <li>2026-11-29: AUTH-001 auto-detects read-only catalog / docs servers (tool names that carry zero write-shaped tokens) and downgrades to info with medium confidence, even without an explicit <code>/.well-known/ai-catalog.json</code>. Shipped after two cold-mail recipients (Wave docs endpoint, SimFuse catalog) replied that AUTH-001 critical was wrong against their public read-only servers.</li>
             <li>2026-11-28: Initial version.</li>
           </ul>
         </section>
