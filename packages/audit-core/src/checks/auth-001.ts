@@ -1,5 +1,5 @@
 import type { Check, CheckOutput } from '../types'
-import { hasHeavyWriteTools, hasWriteTools, isReadOnlyCatalog } from './tool-shapes'
+import { allToolsReadOnlyAnnotated, hasHeavyWriteTools, hasWriteTools, isReadOnlyCatalog } from './tool-shapes'
 import { prmDeclaresNoOAuth } from './prm-posture'
 
 /**
@@ -53,6 +53,26 @@ export const auth001: Check = {
           title: 'Public read-only server declared via PRM (no authorization_servers)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server serves /.well-known/oauth-protected-resource with no authorization_servers and no bearer_methods_supported, which is a conformant RFC 9728 signal that no OAuth flow applies. No fix needed.`,
           fix: 'If this server actually mutates state for end-users, publish authorization_servers and bearer_methods_supported in PRM so the OAuth flow is discoverable; otherwise this posture is fine.',
+          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+        },
+      ]
+    }
+
+    // Operator-declared read-only via MCP tool annotations (every tool
+    // carries readOnlyHint: true and none carries destructiveHint: true).
+    // Spec says annotations are UX hints not security guarantees, so this
+    // is a MEDIUM-confidence signal; ANNOTATIONS-001 fires in parallel on
+    // any tool whose name contradicts the annotation, so a server that
+    // lies here still catches a separate medium finding.
+    if (allToolsReadOnlyAnnotated(r.tools)) {
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'info',
+          confidence: 'medium',
+          title: 'Public read-only server declared via tool annotations',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Every tool carries annotation readOnlyHint: true with no destructiveHint: true. Operator-declared read-only per MCP 2026-07-28 tool annotations. ANNOTATIONS-001 runs in parallel and will flag any tool whose name contradicts the annotation (e.g. destructive-named tool with readOnlyHint: true).`,
+          fix: 'No fix needed if the annotations reflect reality. If any tool actually mutates state, remove the readOnlyHint on that tool (or set destructiveHint: true) so AUTH-001 fires with correct severity.',
           docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
         },
       ]

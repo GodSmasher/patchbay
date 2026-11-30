@@ -74,6 +74,34 @@ export function hasHeavyWriteTools(tools: Array<{ name: string }>): boolean {
 }
 
 /**
+ * True when the server has annotated every tool with `readOnlyHint: true`
+ * and no tool with `destructiveHint: true`. This is an operator-declared
+ * signal per MCP 2026-07-28 that the whole surface is read-only. We treat
+ * it as public-by-design evidence even when tool names are write-shaped,
+ * because the operator explicitly asserted the semantics.
+ *
+ * MCP spec says annotations are UX hints not security guarantees — a
+ * server CAN lie. ANNOTATIONS-001 fires on name-vs-annotation
+ * contradictions, so a server that sets readOnlyHint: true on a tool
+ * literally named `delete_user` still catches a medium finding; AUTH-001's
+ * downgrade is not a free pass.
+ *
+ * Empty tools list returns false: zero tools proves nothing about intent.
+ */
+export function allToolsReadOnlyAnnotated(
+  tools: Array<{ annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }>,
+): boolean {
+  if (tools.length === 0) return false
+  return tools.every((t) => {
+    const a = t.annotations
+    if (!a) return false
+    if (a.readOnlyHint !== true) return false
+    if (a.destructiveHint === true) return false
+    return true
+  })
+}
+
+/**
  * True when a server's tools/list looks like a public read-only catalog
  * (docs, search index, content lookup): every exposed tool name contains
  * at least one read verb (get/list/search/read/fetch/query/...) OR carries
