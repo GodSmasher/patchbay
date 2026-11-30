@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { prmDeclaresNoOAuth } from './prm-posture'
 
 /**
  * AUTH-005: No client-registration mechanism advertised.
@@ -46,6 +47,11 @@ export const auth005: Check = {
   run: (snapshot): CheckOutput[] => {
     const r = snapshot.remote
     if (!r || !r.oauthAuthServer) return []
+    // Skip when the server's PRM declares no-OAuth posture: client
+    // registration is moot when no authorization flow is advertised at
+    // the resource level. The AS metadata may exist for registration-
+    // only or anonymous-session reasons; AUTH-005 doesn't apply.
+    if (prmDeclaresNoOAuth(r.oauthProtectedResource)) return []
     const meta = r.oauthAuthServer
     const regEndpoint = typeof meta.registration_endpoint === 'string' && meta.registration_endpoint.length > 0
     const cimdSupported = meta.client_id_metadata_document_supported === true

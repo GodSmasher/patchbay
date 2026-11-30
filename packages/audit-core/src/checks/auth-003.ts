@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { prmDeclaresNoOAuth } from './prm-posture'
 
 /**
  * AUTH-003: PKCE S256 not advertised in authorization-server metadata.
@@ -29,6 +30,12 @@ export const auth003: Check = {
   run: (snapshot): CheckOutput[] => {
     const r = snapshot.remote
     if (!r || !r.oauthAuthServer) return []
+    // Skip when the server's PRM declares no-OAuth posture (empty
+    // authorization_servers + empty bearer_methods_supported per RFC 9728).
+    // The AS metadata may still be served for registration-only reasons
+    // (e.g. Auth.md anonymous client registration) but PKCE is moot when
+    // no authorization flow is advertised at the resource level.
+    if (prmDeclaresNoOAuth(r.oauthProtectedResource)) return []
     const meta = r.oauthAuthServer
     const methods = meta.code_challenge_methods_supported
     const list = Array.isArray(methods) ? methods.filter((m): m is string => typeof m === 'string') : []

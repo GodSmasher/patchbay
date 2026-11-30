@@ -1,5 +1,6 @@
 import type { Check, CheckOutput } from '../types'
 import { hasHeavyWriteTools, hasWriteTools, isReadOnlyCatalog } from './tool-shapes'
+import { prmDeclaresNoOAuth } from './prm-posture'
 
 /**
  * Methodology metadata — read by scripts/generate-methodology-matrix.mjs
@@ -33,6 +34,25 @@ export const auth001: Check = {
           title: 'Public, documented no-auth pattern',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server publishes /.well-known/ai-catalog.json declaring this is intentional (${r.publicByDesignEvidence ?? 'no-auth posture'}). No fix needed.`,
           fix: 'If this server mutates state on behalf of the caller rather than the end-user (e.g. a broker that signs on behalf of a wallet), the ai-catalog declaration is misleading; serve OAuth 2.1 instead.',
+          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+        },
+      ]
+    }
+
+    // PRM declares no-OAuth posture (empty authorization_servers + empty
+    // bearer_methods_supported per RFC 9728). Treat as public-by-design
+    // declared via the Protected Resource Metadata path. Shipped 2026-11-30
+    // after Sweepless in Seattle replied that their conformant RFC 9728
+    // no-OAuth signal was being ignored in favour of surface-level checks.
+    if (prmDeclaresNoOAuth(r.oauthProtectedResource)) {
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'info',
+          confidence: 'high',
+          title: 'Public read-only server declared via PRM (no authorization_servers)',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server serves /.well-known/oauth-protected-resource with no authorization_servers and no bearer_methods_supported, which is a conformant RFC 9728 signal that no OAuth flow applies. No fix needed.`,
+          fix: 'If this server actually mutates state for end-users, publish authorization_servers and bearer_methods_supported in PRM so the OAuth flow is discoverable; otherwise this posture is fine.',
           docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
         },
       ]
