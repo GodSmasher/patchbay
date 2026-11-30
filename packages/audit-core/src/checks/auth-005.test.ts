@@ -46,4 +46,14 @@ describe('AUTH-005', () => {
   it('does not fire without any OAuth metadata', () => {
     expect(auth005.run(remoteSnap({}))).toEqual([])
   })
+
+  it('does not fire when PRM declares no-OAuth posture (Sweepless pattern)', () => {
+    // AS metadata exists (for anonymous registration) but PRM declares no
+    // authorization_servers and no bearer methods → RFC 9728 signal that
+    // no OAuth flow applies. Client registration is moot.
+    expect(auth005.run(remoteSnap({
+      oauthAuthServer: { issuer: 'https://x' },
+      oauthProtectedResource: { resource: 'https://x/mcp', scopes_supported: [], bearer_methods_supported: [] },
+    }))).toEqual([])
+  })
 })

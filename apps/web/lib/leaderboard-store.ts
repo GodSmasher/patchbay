@@ -208,6 +208,7 @@ export async function saveLeaderboardSnapshot(snapshot: LeaderboardSnapshot): Pr
 const OPERATOR_OVERRIDES: Record<string, { category: LeaderboardCategory; reason: string }> = {
   'wave.co': { category: 'public-by-design', reason: 'public read-only docs server; prod MCP is mcp.wave.co. Operator-confirmed 2026-11-29.' },
   'simfuse.app': { category: 'public-by-design', reason: 'keyless public catalog + trip-quote interface, no account linkage. Operator-confirmed 2026-11-29.' },
+  'sweeplessinseattle.com': { category: 'public-by-design', reason: 'PRM declares no authorization_servers and no bearer methods (RFC 9728 no-OAuth signal). Operator-confirmed 2026-11-30. Scanner fix in PR covering AUTH-001/003/005 ships same day.' },
 }
 
 function applyOverride(entry: LeaderboardEntry): LeaderboardEntry {

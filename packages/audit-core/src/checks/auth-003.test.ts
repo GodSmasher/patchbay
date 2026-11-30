@@ -22,4 +22,21 @@ describe('AUTH-003', () => {
   it('does not fire without OAuth metadata', () => {
     expect(auth003.run(remoteSnap({}))).toEqual([])
   })
+
+  it('does not fire when PRM declares no-OAuth posture (Sweepless pattern)', () => {
+    // AS metadata exists (for anonymous registration / documentation) but
+    // PRM declares no authorization_servers and no bearer methods → RFC
+    // 9728 signal that no OAuth flow applies. PKCE check is moot.
+    expect(auth003.run(remoteSnap({
+      oauthAuthServer: { issuer: 'https://x' },
+      oauthProtectedResource: { resource: 'https://x/mcp', scopes_supported: [], bearer_methods_supported: [] },
+    }))).toEqual([])
+  })
+
+  it('still fires when PRM has authorization_servers (OAuth actually in use)', () => {
+    expect(auth003.run(remoteSnap({
+      oauthAuthServer: { issuer: 'https://x' },
+      oauthProtectedResource: { authorization_servers: ['https://auth.example.com'], bearer_methods_supported: [] },
+    }))).toHaveLength(1)
+  })
 })

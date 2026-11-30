@@ -163,4 +163,36 @@ describe('AUTH-001', () => {
       expect(r[0]!.severity).toBe('info')
     })
   })
+
+  describe('PRM declares no-OAuth posture (RFC 9728)', () => {
+    it('Sweepless-style PRM downgrades AUTH-001 to info even with write tools', () => {
+      // The signal is the PRM itself, not tool-name shape. A server that
+      // conformantly declares no OAuth gets public-by-design treatment.
+      const r = auth001.run(snap({
+        url: 'https://sweeplessinseattle.com/mcp',
+        tools: [{ name: 'request_quote' }, { name: 'submit_cleaning_booking' }],
+        oauthProtectedResource: {
+          resource: 'https://sweeplessinseattle.com/mcp',
+          scopes_supported: [],
+          bearer_methods_supported: [],
+        },
+      }))
+      expect(r).toHaveLength(1)
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.confidence).toBe('high')
+      expect(r[0]!.title).toMatch(/PRM/)
+    })
+
+    it('PRM with authorization_servers does NOT get the downgrade', () => {
+      const r = auth001.run(snap({
+        url: 'https://acme.com/mcp',
+        tools: [{ name: 'create_order' }],
+        oauthProtectedResource: {
+          authorization_servers: ['https://auth.acme.com'],
+          bearer_methods_supported: ['header'],
+        },
+      }))
+      expect(r[0]!.severity).not.toBe('info')
+    })
+  })
 })
