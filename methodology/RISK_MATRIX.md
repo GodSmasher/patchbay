@@ -147,12 +147,14 @@
 
 ### SECRET-002 — long-lived credential in env, no refresh path
 - **Fires when.** Source clone available, `secretEnvVarsUsed.length > 0`, `hasRefreshTokenPath=false`.
-- **Confidence tier.** CONTEXTUAL / MEDIUM.
+- **Confidence tier.** CONTEXTUAL / MEDIUM on server-own; LOW when every env var is upstream-shaped.
 - **Known skips.** No directory snapshot, no env vars flagged, refresh-token flow detected in source.
-- **FP patterns.**
-  - Server uses env vars for upstream OAuth client credentials (e.g. `UPSTREAM_API_KEY` to GitHub). Not an MCP-server auth credential. Depends on how the heuristic distinguishes MCP-server secrets from upstream-service secrets.
+- **FP patterns (addressed 2026-12-01).**
+  - Server uses env vars for upstream OAuth client credentials (e.g. `GITHUB_TOKEN`, `STRIPE_SECRET_KEY`). Not an MCP-server auth credential.
+    - **Mitigation shipped:** `upstream-service-patterns.ts` helper + two-tier severity. When every `secretEnvVarsUsed` matches a known upstream-service prefix (GitHub, Stripe, OpenAI, databases, cloud providers, etc.), SECRET-002 fires at info/low with a title that names the pattern. Mixed sets fire medium but surface server-own names explicitly and list upstream names in a trailing completeness note.
   - Refresh flow is handled by a library (`@octokit/rest` auto-refreshes). `hasRefreshTokenPath` regex misses it.
-- **Audit priority.** HIGH — CONTEXTUAL confidence on source-tier means FPs are expensive.
+    - **Not addressed this pass.** Library-presence heuristic has false-negative risk (an import of googleapis does not prove refresh is actually used). Deferred until we have an operator reply that pinpoints the concrete library case.
+- **Audit priority.** Reduced from HIGH to LOW after the upstream-exclusion patch. Revisit if the library-abstraction FP pattern surfaces in operator replies.
 
 ### SESSION-BINDING-001 / UPSTREAM-IDENTITY-BYPASS-001
 - CVE-backed checks. See individual files.
