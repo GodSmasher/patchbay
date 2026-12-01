@@ -13,7 +13,7 @@ Usage:
   patchbay research           "<one-sentence integration>"
   patchbay verify  [--watch] <directory>
   patchbay scan    <directory> [--build-top=<n>] [--json]
-  patchbay audit   <url|directory|--stdio "<cmd>"> [--json] [--sarif] [--pr-draft] [--out=<path>] [--publish] [--auth=<token>] [--probe-audience=<token>] [--probe-dcr-loopback] [--trust] [--ci] [--fail-on=<severity>] [--no-cta]
+  patchbay audit   <url|directory|--stdio "<cmd>"> [--json] [--sarif] [--pr-draft] [--out=<path>] [--publish] [--auth=<token>] [--auth-header="<Name>: <value>"] [--probe-audience=<token>] [--probe-dcr-loopback] [--trust] [--ci] [--fail-on=<severity>] [--no-cta]
   patchbay audit-oauth <url> [--client-id=<id>] [--scope=<s>] [--timeout=<seconds>] [--no-open] [--verbose] [plus any "patchbay audit" flag]
   patchbay add     <run-dir> [--target=<dir>]
   patchbay push    <run-dir> --repo=owner/name [--path=connectors/<name>] [--branch=<branch>] [--dry-run]
@@ -319,7 +319,7 @@ async function audit(args: string[]) {
   const target = stdioCmd ?? positional[0]
   if (!target) {
     console.error('patchbay audit: missing target (url, directory, or --stdio "<command>")')
-    console.error('usage: patchbay audit <url|dir> [--stdio "<cmd>"] [--format=terminal|json|sarif|markdown] [--only-verified] [--only-tier=source-confirmed|runtime-verified|potential-fp] [--json] [--sarif] [--pr-draft] [--out=<path>] [--auth=<token>] [--probe-audience=<token>] [--probe-dcr-loopback] [--trust] [--ci] [--no-cta]')
+    console.error('usage: patchbay audit <url|dir> [--stdio "<cmd>"] [--format=terminal|json|sarif|markdown] [--only-verified] [--only-tier=source-confirmed|runtime-verified|potential-fp] [--json] [--sarif] [--pr-draft] [--out=<path>] [--auth=<token>] [--auth-header="<Name>: <value>"] [--probe-audience=<token>] [--probe-dcr-loopback] [--trust] [--ci] [--no-cta]')
     process.exit(2)
   }
   const FORMATS = ['terminal', 'json', 'sarif', 'markdown'] as const
@@ -338,6 +338,25 @@ async function audit(args: string[]) {
   const asPrDraft = format === 'markdown' || args.includes('--pr-draft')
   const outPath = flagValue(args, '--out')
   const authToken = flagValue(args, '--auth') ?? process.env.PATCHBAY_AUDIT_TOKEN
+  const authHeaderRaw = flagValue(args, '--auth-header') ?? process.env.PATCHBAY_AUDIT_AUTH_HEADER
+  let authHeader: { name: string; value: string } | undefined
+  if (authHeaderRaw) {
+    // Expected shape: "Name: value". Header-token rules per RFC 7230 §3.2.6
+    // keep the name to visible ASCII without separators; the value accepts
+    // anything but line-folding.
+    const colon = authHeaderRaw.indexOf(':')
+    if (colon <= 0 || colon === authHeaderRaw.length - 1) {
+      console.error('patchbay audit: --auth-header must be "Name: value" (got ' + JSON.stringify(authHeaderRaw) + ')')
+      process.exit(2)
+    }
+    const name = authHeaderRaw.slice(0, colon).trim()
+    const value = authHeaderRaw.slice(colon + 1).trim()
+    if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(name) || !value) {
+      console.error('patchbay audit: --auth-header name must be an HTTP header token and value must be non-empty')
+      process.exit(2)
+    }
+    authHeader = { name, value }
+  }
   const probeAudienceToken = flagValue(args, '--probe-audience') ?? process.env.PATCHBAY_PROBE_AUDIENCE_TOKEN
   const probeMissingAudToken = flagValue(args, '--probe-missing-aud') ?? process.env.PATCHBAY_PROBE_MISSING_AUD_TOKEN
   const probeDcrLoopback = args.includes('--probe-dcr-loopback') || process.env.PATCHBAY_PROBE_DCR_LOOPBACK === '1'
@@ -383,7 +402,7 @@ async function audit(args: string[]) {
 
   const { auditTarget, renderTerminal, renderJson, renderSarif, renderMarkdown } = await import('@patchbay-nebius/audit-core')
   const resolved = stdio ? target : (/^https?:\/\//i.test(target) ? target : resolve(target))
-  const report = await auditTarget(resolved, { authToken, trustCurrentManifest, probeAudienceToken, probeMissingAudToken, probeDcrLoopback, probeHeadlessOauth, probeToolCalls, stdio })
+  const report = await auditTarget(resolved, { authToken, authHeader, trustCurrentManifest, probeAudienceToken, probeMissingAudToken, probeDcrLoopback, probeHeadlessOauth, probeToolCalls, stdio })
 
   if (onlyTier) {
     const before = report.findings.length
@@ -479,6 +498,7 @@ async function auditOauth(args: string[]) {
     const name = a.split('=')[0] ?? a
     if (AUDIT_OAUTH_FLAGS.has(name)) return false
     if (a.startsWith('--auth=')) return false  // we are supplying the auth
+    if (a.startsWith('--auth-header=')) return false  // mutually exclusive with the OAuth bearer we just minted
     return true
   })
   forwarded.push('--auth=' + token)

@@ -11,8 +11,25 @@ export interface RemoteProbeOptions {
    * the server as an authenticated client rather than reporting
    * "auth-walled, not audited". The token is sent as
    * `Authorization: Bearer <token>` on every HTTP call made by the probe.
+   *
+   * For non-Bearer auth schemes (e.g. `x-api-key`, `Authorization: Token ...`),
+   * use `authHeader` instead. Both are mutually exclusive; `authHeader`
+   * wins when both are set.
    */
   authToken?: string
+  /**
+   * Arbitrary auth header to send on every probe request. Use for servers
+   * that read a custom header name (`x-api-key: TOKEN`) or a non-Bearer
+   * scheme on Authorization (`Authorization: Token XYZ`). The header is
+   * sent verbatim; the probe performs no mutation of name or value.
+   *
+   * Used for the operator cohort whose MCP servers accept simple API-token
+   * authentication rather than full OAuth 2.1 — observed in cold-mail
+   * replies 2026-11-30 as a scanner gap. When set, snapshot.remote
+   * .userAuthHeaderUsed is marked true so reports can indicate "scanned
+   * with user-provided auth header".
+   */
+  authHeader?: { name: string; value: string }
   /**
    * Manifest store for MANIFEST-001 (pin on first scan, diff on subsequent).
    * Defaults to ~/.patchbay/manifests/ on disk. Pass a memoryManifestStore()
@@ -96,9 +113,12 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
   const timeoutMs = opts.timeoutMs ?? 5000
   const f = opts.fetchImpl ?? fetch
   const errors: string[] = []
-  const authedHeaders: Record<string, string> = opts.authToken
-    ? { authorization: `Bearer ${opts.authToken}` }
-    : {}
+  const authedHeaders: Record<string, string> = opts.authHeader
+    ? { [opts.authHeader.name.toLowerCase()]: opts.authHeader.value }
+    : opts.authToken
+      ? { authorization: `Bearer ${opts.authToken}` }
+      : {}
+  const userAuthProvided = Boolean(opts.authHeader || opts.authToken)
 
   const probe: RemoteProbe = {
     url,
@@ -112,6 +132,7 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     tools: [],
     originValidation: 'unknown',
     redirectLocalhostInconsistent: false,
+    userAuthHeaderUsed: userAuthProvided,
     rawErrors: errors,
   }
 
@@ -359,12 +380,18 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     }
   }
 
-  if (opts.authToken && probe.toolsListOk) {
-    // User supplied a real bearer token and it got us to tools/list. We know
-    // the scheme already; no need to run the junk-token scheme probe (which
-    // would carry our real token in authedHeaders anyway and give a confusing
-    // result).
-    probe.acceptedAuthHeader = 'bearer'
+  if (userAuthProvided && probe.toolsListOk) {
+    // User supplied real credentials that got us to tools/list. We know the
+    // scheme already; no need to run the junk-token scheme probe (which
+    // would carry the real credentials in authedHeaders anyway and give a
+    // confusing result).
+    if (opts.authHeader) {
+      const headerName = opts.authHeader.name.toLowerCase()
+      probe.acceptedAuthHeader = headerName === 'authorization'
+        && /^bearer\s/i.test(opts.authHeader.value) ? 'bearer' : 'api-key'
+    } else {
+      probe.acceptedAuthHeader = 'bearer'
+    }
   } else if (endpoint && probe.authRequired && !opts.metadataOnly) {
     const bearer = await postRpc(endpoint, { jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} }, { authorization: 'Bearer patchbay-probe-token' })
     if (bearer && bearer.ok && streamOk(bearer)) probe.acceptedAuthHeader = 'bearer'
