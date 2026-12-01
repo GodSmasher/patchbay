@@ -49,9 +49,9 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
-  let body: { url?: string; email?: string }
+  let body: { url?: string; email?: string; authHeader?: { name?: string; value?: string } }
   try {
-    body = (await request.json()) as { url?: string; email?: string }
+    body = (await request.json()) as { url?: string; email?: string; authHeader?: { name?: string; value?: string } }
   } catch {
     return NextResponse.json({ error: 'body must be JSON' }, { status: 400 })
   }
@@ -70,9 +70,41 @@ export async function POST(request: Request): Promise<Response> {
     return NextResponse.json({ error: 'email looks invalid' }, { status: 400 })
   }
 
+  // Optional custom auth header for servers whose MCP needs non-Bearer
+  // credentials (x-api-key, Authorization: Token XYZ). We validate the
+  // header name shape per RFC 7230 §3.2.6, refuse line-folding in the
+  // value so operators cannot inject extra headers, and cap the lengths
+  // so the endpoint can't be abused as a DoS reflector with oversized
+  // headers. No legitimate auth header is anywhere near these caps.
+  // Scanner sends this verbatim on every probe request; see
+  // packages/audit-core authHeader.
+  const AUTH_HEADER_NAME_MAX = 64
+  const AUTH_HEADER_VALUE_MAX = 4096
+  let authHeader: { name: string; value: string } | undefined
+  if (body.authHeader && (body.authHeader.name || body.authHeader.value)) {
+    const name = (body.authHeader.name ?? '').trim()
+    const value = (body.authHeader.value ?? '').trim()
+    if (!name || !value) {
+      return NextResponse.json({ error: 'authHeader needs both name and value' }, { status: 400 })
+    }
+    if (name.length > AUTH_HEADER_NAME_MAX) {
+      return NextResponse.json({ error: `authHeader.name must be ${AUTH_HEADER_NAME_MAX} characters or fewer` }, { status: 400 })
+    }
+    if (value.length > AUTH_HEADER_VALUE_MAX) {
+      return NextResponse.json({ error: `authHeader.value must be ${AUTH_HEADER_VALUE_MAX} characters or fewer` }, { status: 400 })
+    }
+    if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(name)) {
+      return NextResponse.json({ error: 'authHeader.name must be an HTTP header token' }, { status: 400 })
+    }
+    if (/[\r\n]/.test(value)) {
+      return NextResponse.json({ error: 'authHeader.value must not contain newlines' }, { status: 400 })
+    }
+    authHeader = { name, value }
+  }
+
   let report
   try {
-    report = await auditTarget(url, { timeoutMs: 8000 })
+    report = await auditTarget(url, { timeoutMs: 8000, authHeader })
   } catch (e) {
     return NextResponse.json(
       { error: `scan failed: ${(e as Error).message}` },
@@ -143,5 +175,6 @@ export async function POST(request: Request): Promise<Response> {
     score: num,
     findings: report.summary,
     topFindings,
+    userAuthHeaderUsed: report.snapshot?.remote?.userAuthHeaderUsed === true,
   })
 }

@@ -10,6 +10,7 @@ interface ScanResult {
   grade: string
   score: number
   findings: { critical: number; high: number; medium: number; low: number; info: number }
+  userAuthHeaderUsed?: boolean
 }
 
 type State =
@@ -35,6 +36,9 @@ export default function ScanPage() {
   const [email, setEmail] = useState('')
   const [watchState, setWatchState] = useState<WatchState>({ kind: 'idle' })
   const [initialWatcherCount, setInitialWatcherCount] = useState<number | null>(null)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [authName, setAuthName] = useState('')
+  const [authValue, setAuthValue] = useState('')
 
   useEffect(() => {
     fetch('/api/watch').then((r) => r.json()).then((j) => {
@@ -46,11 +50,17 @@ export default function ScanPage() {
     e.preventDefault()
     setState({ kind: 'scanning' })
     setWatchState({ kind: 'idle' })
+    const payload: { url: string; authHeader?: { name: string; value: string } } = {
+      url: url.trim(),
+    }
+    const name = authName.trim()
+    const value = authValue.trim()
+    if (name && value) payload.authHeader = { name, value }
     try {
       const r = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: url.trim() }),
+        body: JSON.stringify(payload),
       })
       const j = await r.json()
       if (!r.ok) {
@@ -138,6 +148,49 @@ export default function ScanPage() {
               </button>
             ))}
           </div>
+
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={() => setAuthOpen((v) => !v)}
+              className="text-xs text-ink-mute hover:text-ink-soft"
+              aria-expanded={authOpen}
+            >
+              {authOpen ? '−' : '+'} advanced: custom auth header
+            </button>
+            {authOpen && (
+              <div className="mt-3 max-w-xl space-y-3 rounded-lg border border-white/10 bg-[rgba(18,18,22,.6)] p-4">
+                <p className="text-xs text-ink-mute">
+                  Send a custom header on every probe request. Use for servers that need an API token
+                  (<code className="text-ink-soft">x-api-key</code>) or a non-Bearer <code className="text-ink-soft">Authorization</code> scheme.
+                  Credentials stay in this request — never stored, never logged.
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    type="text"
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder="x-api-key"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full sm:w-48 rounded border border-white/10 bg-[rgba(18,18,22,.8)] px-3 py-2 font-mono text-xs text-ink placeholder:text-[#8e8e98] focus:border-[#ff8a55]/60 focus:outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={authValue}
+                    onChange={(e) => setAuthValue(e.target.value)}
+                    placeholder="sk-••••••••"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 rounded border border-white/10 bg-[rgba(18,18,22,.8)] px-3 py-2 font-mono text-xs text-ink placeholder:text-[#8e8e98] focus:border-[#ff8a55]/60 focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] text-ink-mute">
+                  Equivalent of <code className="text-ink-soft">--auth-header &quot;Name: value&quot;</code> on the CLI.
+                </p>
+              </div>
+            )}
+          </div>
         </form>
 
         {state.kind === 'error' && (
@@ -160,6 +213,11 @@ export default function ScanPage() {
                 <span>low {state.result.findings.low}</span>
                 <span>info {state.result.findings.info}</span>
               </div>
+              {state.result.userAuthHeaderUsed && (
+                <div className="mb-6 inline-flex items-center gap-2 rounded border border-white/15 bg-[rgba(18,18,22,.6)] px-3 py-1.5 text-xs text-ink-soft">
+                  <span>scanned with user-provided auth header</span>
+                </div>
+              )}
               <div className="flex flex-wrap gap-3">
                 <Link
                   href={`/report/${state.result.id}`}

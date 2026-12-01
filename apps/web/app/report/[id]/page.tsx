@@ -108,6 +108,12 @@ export default async function ReportPage({ params }: { params: { id: string } })
             </>
           )}
         </p>
+        {report.snapshot?.remote?.userAuthHeaderUsed && (
+          <p className="mt-3 inline-flex items-center gap-2 rounded border border-paper-line bg-paper-card px-3 py-1.5 text-xs text-ink-soft">
+            <span>Scanned with user-provided auth header.</span>
+            <span className="text-ink-mute">Checks beyond the auth gate had reachability on this run.</span>
+          </p>
+        )}
 
         <section className="mt-10 rounded-lg border border-paper-line bg-paper-card p-6">
           <div className="flex flex-wrap items-center gap-6">
