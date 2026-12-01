@@ -24,7 +24,7 @@ export default function CustomAuthHeaderPage() {
         <h1 className="text-3xl font-semibold text-ink">Scan servers that use a custom auth header</h1>
         <p className="mt-4 text-ink-soft">
           Most MCP servers use OAuth 2.1, and the scanner probes them without
-          credentials. Some servers use a simple API-token scheme — a bearer
+          credentials. Some servers use a simple API-token scheme: a bearer
           token on a non-standard header, or a non-Bearer scheme on <code>Authorization</code>.
           Those servers reject our probe at the auth gate and the report
           reads <em>auth-walled, not audited</em>.
@@ -85,7 +85,7 @@ export default function CustomAuthHeaderPage() {
             The <code>acceptedAuthHeader</code> classification on the report
             resolves to <code>bearer</code> or <code>api-key</code>. OAuth-adjacent
             schemes that need their own treatment on the audit side (DPoP, Basic,
-            Digest, Hawk) still work for scanning — the header is sent verbatim —
+            Digest, Hawk) still work for scanning, the header is sent verbatim,
             but are not yet classified as their own category in the report
             summary. That is a future enhancement, not a limitation of what gets
             scanned.
