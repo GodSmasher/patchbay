@@ -163,7 +163,7 @@ export default function ScanPage() {
                 <p className="text-xs text-ink-mute">
                   Send a custom header on every probe request. Use for servers that need an API token
                   (<code className="text-ink-soft">x-api-key</code>) or a non-Bearer <code className="text-ink-soft">Authorization</code> scheme.
-                  Credentials stay in this request — never stored, never logged.
+                  Credentials stay in this request. Never stored, never logged.
                 </p>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <input
