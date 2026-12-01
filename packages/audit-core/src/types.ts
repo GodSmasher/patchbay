@@ -15,6 +15,14 @@ export interface RemoteProbe {
   toolsListOk: boolean
   authRequired: boolean
   acceptedAuthHeader?: 'bearer' | 'api-key' | 'none'
+  /**
+   * True when the operator supplied credentials to the scanner (via
+   * `authToken` or `authHeader` probe options, or `--auth` / `--auth-header`
+   * on the CLI). Reports that render this should surface a "scanned with
+   * user-provided auth" badge so readers know the auth-walled checks had
+   * reachability on this run. See cold-mail-template-v2 + /methodology.
+   */
+  userAuthHeaderUsed?: boolean
   tools: Array<ToolDescriptor>
   /**
    * Resources advertised by the server via resources/list, and the

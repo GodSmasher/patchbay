@@ -249,6 +249,10 @@ registerTool(
     inputSchema: {
       target: z.string().min(1).describe('MCP server URL (https://...) or absolute path to a local connector directory.'),
       authToken: z.string().optional().describe('Bearer token to send on every probe request. Use for servers that require authentication beyond initialize.'),
+      authHeader: z.object({
+        name: z.string().min(1).describe('HTTP header name, e.g. "x-api-key" or "Authorization".'),
+        value: z.string().min(1).describe('HTTP header value sent verbatim, e.g. "sk-..." or "Token sk-...".'),
+      }).optional().describe('Arbitrary auth header for servers using non-Bearer schemes. Wins if both authToken and authHeader are set.'),
       probeAudienceToken: z.string().optional().describe('Bearer token minted for a DIFFERENT resource on the same authorization server. Enables AUDIENCE-001 (RFC 8707 cross-audience check).'),
       probeMissingAudToken: z.string().optional().describe('Bearer token whose JWT payload has NO aud claim at all. Enables AUDIENCE-002 (catches `if (aud && aud !== me) reject` early-exit bug per RFC 9068 Section 4).'),
       probeDcrLoopback: z.boolean().optional().describe('Opt into AUTH-006 active Dynamic Client Registration loopback probe (RFC 8252 Section 7.3). Writes a throw-away client to the authorization server; off by default.'),
@@ -257,9 +261,10 @@ registerTool(
     },
   },
   async (args) => {
-    const { target, authToken, probeAudienceToken, probeMissingAudToken, probeDcrLoopback, probeHeadlessOauth, timeoutMs } = args as {
+    const { target, authToken, authHeader, probeAudienceToken, probeMissingAudToken, probeDcrLoopback, probeHeadlessOauth, timeoutMs } = args as {
       target: string
       authToken?: string
+      authHeader?: { name: string; value: string }
       probeAudienceToken?: string
       probeMissingAudToken?: string
       probeDcrLoopback?: boolean
@@ -270,6 +275,7 @@ registerTool(
       const report = await auditTarget(target, {
         timeoutMs: timeoutMs ?? 8000,
         authToken,
+        authHeader,
         probeAudienceToken,
         probeMissingAudToken,
         probeDcrLoopback,

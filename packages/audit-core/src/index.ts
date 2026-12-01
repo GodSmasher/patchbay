@@ -35,6 +35,13 @@ export interface AuditOptions {
    */
   authToken?: string
   /**
+   * Arbitrary auth header for servers using non-Bearer schemes. Equivalent
+   * of `authToken` for `x-api-key: TOKEN`, `Authorization: Token XYZ`, and
+   * similar. `authHeader` wins if both are set. Ignored for directory
+   * targets.
+   */
+  authHeader?: { name: string; value: string }
+  /**
    * When true, overwrite the pinned manifest with the current scan instead
    * of running MANIFEST-001's diff. Use after a legitimate server update.
    */
@@ -113,6 +120,7 @@ async function resolveTarget(target: string, opts: AuditOptions): Promise<Target
     return probeRemote(target, {
       timeoutMs: opts.timeoutMs,
       authToken: opts.authToken,
+      authHeader: opts.authHeader,
       trustCurrentManifest: opts.trustCurrentManifest,
       probeAudienceToken: opts.probeAudienceToken,
       probeMissingAudToken: opts.probeMissingAudToken,

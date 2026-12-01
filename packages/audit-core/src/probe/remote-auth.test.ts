@@ -109,4 +109,141 @@ describe('probeRemote with authToken', () => {
     const junkProbe = record.find((r) => r.headers.authorization === 'Bearer patchbay-probe-token')
     expect(junkProbe).toBeUndefined()
   })
+
+  it('sets userAuthHeaderUsed on the probe when authToken is supplied', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    const snap = await probeRemote('https://example.test/mcp', { fetchImpl, authToken: 'tok' })
+    expect(snap.remote?.userAuthHeaderUsed).toBe(true)
+  })
+
+  it('leaves userAuthHeaderUsed falsy when no auth is supplied', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    const snap = await probeRemote('https://example.test/mcp', { fetchImpl })
+    expect(snap.remote?.userAuthHeaderUsed).toBeFalsy()
+  })
+})
+
+describe('probeRemote with authHeader (non-Bearer schemes)', () => {
+  it('sends x-api-key header verbatim on initialize and tools/list', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': {
+        status: 200,
+        body: { result: { tools: [{ name: 'get_user' }] } },
+      },
+    })
+
+    await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'x-api-key', value: 'sk-12345' },
+    })
+
+    const mcpCalls = record.filter((r) => r.url.includes('/mcp'))
+    expect(mcpCalls.length).toBeGreaterThan(0)
+    for (const call of mcpCalls) {
+      expect(call.headers['x-api-key']).toBe('sk-12345')
+      expect(call.headers.authorization).toBeUndefined()
+    }
+  })
+
+  it('sends Authorization: Token <...> verbatim when using authHeader', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'Authorization', value: 'Token abc123' },
+    })
+
+    const mcpCalls = record.filter((r) => r.url.includes('/mcp'))
+    for (const call of mcpCalls) {
+      expect(call.headers.authorization).toBe('Token abc123')
+    }
+  })
+
+  it('authHeader wins when both authHeader and authToken are set', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authToken: 'would-be-bearer',
+      authHeader: { name: 'x-api-key', value: 'wins' },
+    })
+
+    const mcpCalls = record.filter((r) => r.url.includes('/mcp'))
+    for (const call of mcpCalls) {
+      expect(call.headers['x-api-key']).toBe('wins')
+      expect(call.headers.authorization).toBeUndefined()
+    }
+  })
+
+  it('does not run the junk-token scheme probe when authHeader is supplied', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'x-api-key', value: 'real-key' },
+    })
+
+    const junkProbe = record.find(
+      (r) => r.headers.authorization === 'Bearer patchbay-probe-token' || r.headers['x-api-key'] === 'patchbay-probe-key',
+    )
+    expect(junkProbe).toBeUndefined()
+  })
+
+  it('marks acceptedAuthHeader=api-key when authHeader is a non-Authorization header', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [{ name: 'get_user' }] } } },
+    })
+
+    const snap = await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'x-api-key', value: 'k' },
+    })
+    expect(snap.remote?.toolsListOk).toBe(true)
+    expect(snap.remote?.acceptedAuthHeader).toBe('api-key')
+  })
+
+  it('marks acceptedAuthHeader=bearer when authHeader carries Authorization: Bearer', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [{ name: 'get_user' }] } } },
+    })
+
+    const snap = await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'Authorization', value: 'Bearer my-tok' },
+    })
+    expect(snap.remote?.acceptedAuthHeader).toBe('bearer')
+  })
+
+  it('sets userAuthHeaderUsed when authHeader is supplied', async () => {
+    const record: Array<{ url: string; headers: Record<string, string> }> = []
+    const fetchImpl = makeFetch(record, {
+      '/mcp': { status: 200, body: { result: { tools: [] } } },
+    })
+
+    const snap = await probeRemote('https://example.test/mcp', {
+      fetchImpl,
+      authHeader: { name: 'x-api-key', value: 'k' },
+    })
+    expect(snap.remote?.userAuthHeaderUsed).toBe(true)
+  })
 })
