@@ -72,15 +72,26 @@ export async function POST(request: Request): Promise<Response> {
 
   // Optional custom auth header for servers whose MCP needs non-Bearer
   // credentials (x-api-key, Authorization: Token XYZ). We validate the
-  // header name shape per RFC 7230 §3.2.6 and refuse line-folding in the
-  // value so operators cannot inject extra headers. Scanner sends this
-  // verbatim on every probe request; see packages/audit-core authHeader.
+  // header name shape per RFC 7230 §3.2.6, refuse line-folding in the
+  // value so operators cannot inject extra headers, and cap the lengths
+  // so the endpoint can't be abused as a DoS reflector with oversized
+  // headers. No legitimate auth header is anywhere near these caps.
+  // Scanner sends this verbatim on every probe request; see
+  // packages/audit-core authHeader.
+  const AUTH_HEADER_NAME_MAX = 64
+  const AUTH_HEADER_VALUE_MAX = 4096
   let authHeader: { name: string; value: string } | undefined
   if (body.authHeader && (body.authHeader.name || body.authHeader.value)) {
     const name = (body.authHeader.name ?? '').trim()
     const value = (body.authHeader.value ?? '').trim()
     if (!name || !value) {
       return NextResponse.json({ error: 'authHeader needs both name and value' }, { status: 400 })
+    }
+    if (name.length > AUTH_HEADER_NAME_MAX) {
+      return NextResponse.json({ error: `authHeader.name must be ${AUTH_HEADER_NAME_MAX} characters or fewer` }, { status: 400 })
+    }
+    if (value.length > AUTH_HEADER_VALUE_MAX) {
+      return NextResponse.json({ error: `authHeader.value must be ${AUTH_HEADER_VALUE_MAX} characters or fewer` }, { status: 400 })
     }
     if (!/^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(name)) {
       return NextResponse.json({ error: 'authHeader.name must be an HTTP header token' }, { status: 400 })
