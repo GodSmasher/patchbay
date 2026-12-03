@@ -74,6 +74,20 @@ export interface RemoteProbe {
    */
   responseHeaders?: Record<string, string>
   /**
+   * Response headers from a secondary HEAD request to the origin using a
+   * browser User-Agent and `Accept: text/html`. Captures host-level
+   * security headers (HSTS, X-Frame-Options, X-Content-Type-Options) that
+   * the scanner's MCP-style POST probe misses when the endpoint returns
+   * JSON, 401 or 405 instead of the HTML root's response. HEADERS-001.1,
+   * .3 and .5 treat these headers as present when they appear in either
+   * probe — security headers are host-level (TLS layer, CSP origin),
+   * not path-specific.
+   *
+   * Added 2026-12-03 per measurement that showed 4-7% FP rate on
+   * HEADERS-001.1/.3 against the F+D cohort.
+   */
+  hostResponseHeaders?: Record<string, string>
+  /**
    * The CDN in front of the origin, when one was detected from response
    * headers (`cf-ray`, `x-amz-cf-id`, `x-fastly-request-id`, …). Metadata
    * only; presence of a CDN is not itself a reason to skip any check.
