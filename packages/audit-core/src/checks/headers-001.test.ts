@@ -236,3 +236,42 @@ describe('HEADERS-001 depth: integration', () => {
     expect(headers001.run(remoteSnap({ reachable: true }))).toEqual([])
   })
 })
+
+describe('HEADERS-001 WAF-challenge skip (2026-12-03 audit)', () => {
+  it('emits HEADERS-001.0 info and skips all other sub-findings when wafChallenge is true', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      wafChallenge: true,
+      // deliberately empty headers — would normally fire several sub-findings
+      responseHeaders: {},
+    }))
+    expect(findings).toHaveLength(1)
+    expect(findings[0]!.id).toBe('HEADERS-001.0')
+    expect(findings[0]!.severity).toBe('info')
+    expect(findings[0]!.title).toMatch(/WAF challenge/i)
+  })
+
+  it('still evaluates normally when wafChallenge is false (unchanged behaviour)', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      wafChallenge: false,
+      responseHeaders: {},
+    }))
+    expect(findings.length).toBeGreaterThan(1)
+    expect(findings.some((f) => f.id === 'HEADERS-001.0')).toBe(false)
+  })
+
+  it('wafChallenge skip wins even when real sub-findings would otherwise fire', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      wafChallenge: true,
+      responseHeaders: { 'x-frame-options': 'ALLOWALL' },
+    }))
+    // Without wafChallenge this would fire HEADERS-001.2. With it, only .0.
+    expect(findings).toHaveLength(1)
+    expect(findings[0]!.id).toBe('HEADERS-001.0')
+  })
+})
