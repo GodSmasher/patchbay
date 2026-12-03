@@ -99,6 +99,28 @@ export const headers001: Check = {
   run: (snapshot): CheckOutput[] => {
     const r = snapshot.remote
     if (!r || !r.reachable || !r.responseHeaders) return []
+
+    // When the captured response came from a CDN WAF challenge, the
+    // response headers describe the challenge page, not the server. Every
+    // sub-finding here reads a header value and would be judging the
+    // challenge page. Emit one info sub-finding that explains the skip so
+    // operators understand why HEADERS-001 is silent on this scan, and
+    // return. Added 2026-12-03 per methodology risk-matrix audit of the
+    // "CDN at edge" FP vector.
+    if (r.wafChallenge) {
+      return [
+        {
+          id: 'HEADERS-001.0',
+          severity: 'info',
+          confidence: 'high',
+          title: 'Response-header posture not evaluated (WAF challenge intercepted the probe)',
+          evidence: `At ${r.url}: the response captured for header analysis came from a CDN WAF challenge, not from the origin. HEADERS-001 is skipped on this scan because judging the challenge page's headers would be misleading. Retry the audit from an IP or client the WAF does not challenge to evaluate the real server posture.`,
+          fix: 'If this server is behind a WAF that challenges automated clients, allowlist the scanner source IP or run patchbay from a trusted network. The server-side header posture itself is not what HEADERS-001 saw here.',
+          docsUrl: 'https://patchbay-mcp.dev/docs/headers-001',
+        },
+      ]
+    }
+
     const h = r.responseHeaders
     const findings: SubFinding[] = []
 

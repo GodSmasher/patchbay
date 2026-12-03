@@ -74,6 +74,22 @@ export interface RemoteProbe {
    */
   responseHeaders?: Record<string, string>
   /**
+   * The CDN in front of the origin, when one was detected from response
+   * headers (`cf-ray`, `x-amz-cf-id`, `x-fastly-request-id`, …). Metadata
+   * only; presence of a CDN is not itself a reason to skip any check.
+   * See packages/audit-core/src/checks/waf-detect.ts.
+   */
+  cdnVendor?: 'cloudflare' | 'cloudfront' | 'fastly' | 'vercel' | 'azure-front-door' | 'akamai' | 'sucuri' | 'bunny' | 'netlify'
+  /**
+   * True when the captured response came from a CDN's WAF challenge page
+   * rather than the origin. HEADERS-001 and AUTH-007 use this to suppress
+   * findings that would otherwise judge the challenge page instead of the
+   * server. Signals: `cf-mitigated: challenge`, `x-sucuri-block`,
+   * `x-waf-challenge`, or Cloudflare 403/503 with `cf-ray` but no
+   * `cf-cache-status`.
+   */
+  wafChallenge?: boolean
+  /**
    * HTTP status returned when we posted tools/list with a dummy bearer
    * ("patchbay-probe-token"). Populated only when authRequired is true
    * AND the dummy bearer was NOT accepted (rejection path). Used by

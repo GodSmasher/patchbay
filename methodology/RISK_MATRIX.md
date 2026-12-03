@@ -57,11 +57,12 @@
 ### AUTH-007 — invalid bearer returns wrong status
 - **Fires when.** `authRequired` and `acceptedAuthHeader != 'bearer'` and `invalidTokenStatus` is a number and `!= 401`.
 - **Confidence tier.** HIGH.
-- **Known skips.** Status unknown, status 401, bearer-primary servers (AUTH-002 territory).
-- **FP patterns.**
-  - **CDN/WAF returns 403 at edge** before the MCP server sees the probe. Cloudflare / Fastly bot-protection rules reject unsigned Authorization headers. The origin would have returned 401. Mirrors HEADERS-001's CDN pattern.
-  - Reverse proxy enforcing mTLS returns 403 when client cert is missing.
-- **Audit priority.** HIGH — overlaps with HEADERS-001 priority audit. A shared WAF-detection signal would benefit both.
+- **Known skips.** Status unknown, status 401, bearer-primary servers (AUTH-002 territory), `wafChallenge && invalidTokenStatus === 403` (shipped 2026-12-03).
+- **FP patterns (addressed 2026-12-03).**
+  - **CDN/WAF returns 403 at edge** before the MCP server sees the probe. Cloudflare / Fastly bot-protection rules reject unsigned Authorization headers. The origin would have returned 401.
+    - **Mitigation shipped:** `waf-detect.ts` helper populates `snapshot.remote.wafChallenge` from explicit WAF signals (`cf-mitigated: challenge`, `x-sucuri-block`, `x-waf-challenge`, Cloudflare 403/503 with `cf-ray` and no `cf-cache-status`). AUTH-007 skips when `wafChallenge && status === 403`.
+  - Reverse proxy enforcing mTLS returns 403 when client cert is missing. Not addressed: no header signal to distinguish from origin 403.
+- **Audit priority.** Reduced from HIGH to LOW after the shared WAF-signal patch.
 
 ### AUDIENCE-001 / AUDIENCE-002 — audience validation (active probe)
 - Opt-in default-on probes attempting token reuse across resources. Covered under active-probe tier.
@@ -81,9 +82,12 @@
 ### HEADERS-001.1–.11 — security-header posture
 - 11 sub-findings covering CSP, HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy and friends.
 - **Confidence tier.** HIGH per sub-finding on static headers.
-- **FP patterns.**
-  - **CDN-at-edge is the primary risk.** Scanner probes origin; operator terminates TLS and sets security headers at Cloudflare / Fastly / Vercel edge. Origin returns no headers, scanner reports gaps that users never see.
-- **Audit priority.** HIGH. Highest-signal FP vector in the whole scanner today. Shared WAF-detection with AUTH-007.
+- **Known skips.** `wafChallenge === true` emits a single info sub-finding (`HEADERS-001.0`) and suppresses the value checks (shipped 2026-12-03).
+- **FP patterns (addressed 2026-12-03).**
+  - **WAF challenge intercepts the probe.** Scanner captures a challenge page; its headers are the WAF's, not the server's. Every value check would judge the challenge page.
+    - **Mitigation shipped:** `waf-detect.ts` populates `snapshot.remote.wafChallenge` on explicit WAF signals (see AUTH-007 entry for the exact signal list). HEADERS-001 then emits `HEADERS-001.0` (info, "not evaluated") and skips the other sub-findings.
+  - **CDN passes through transparently.** When the CDN forwards the request to origin without intervention (normal operation), scanner sees exactly what users see — no FP, no skip. `snapshot.remote.cdnVendor` is recorded as metadata only.
+- **Audit priority.** Reduced from HIGH to LOW after the WAF-challenge skip.
 
 ### IDENTITY-001 — AS does not advertise RFC 8693 token exchange
 - **Fires when.** AS metadata served and `grant_types_supported` does not include `urn:ietf:params:oauth:grant-type:token-exchange`.
@@ -166,7 +170,7 @@
 
 ## Cross-cutting gaps
 
-**WAF/CDN detection as a shared skip signal.** HEADERS-001 and AUTH-007 both silently false-positive when the origin sits behind a CDN that terminates TLS and injects security headers / 403s. Proposal: add `wafDetected` to `snapshot.remote`, populated from response headers (`cf-ray`, `server: cloudflare`, `x-amz-cf-id`, `x-fastly-request-id`, `x-azure-ref`). Both checks add explicit skip-with-evidence-note branches.
+**WAF/CDN detection as a shared skip signal.** ✅ Shipped 2026-12-03. `waf-detect.ts` helper exposes `detectCdnVendor` (metadata) + `detectWafChallenge` (actionable). RemoteProbe gains `cdnVendor` and `wafChallenge` fields. HEADERS-001 emits `HEADERS-001.0` info and skips value checks when `wafChallenge` is true; AUTH-007 skips when `wafChallenge && status === 403`. Signals: `cf-mitigated: challenge`, `x-sucuri-block`, `x-waf-challenge`, Cloudflare 403/503 with `cf-ray` but no `cf-cache-status`.
 
 **PKCE-003 backlog.** OAuth 2.1 §4.1.1 makes PKCE mandatory. An AS that accepts /authorize without `code_challenge` is a critical violation; no check exists today.
 

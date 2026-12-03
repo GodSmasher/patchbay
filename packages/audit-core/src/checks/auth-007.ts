@@ -44,6 +44,13 @@ export const auth007: Check = {
     if (typeof status !== 'number') return []
     if (status === 401) return []
 
+    // CDN WAF intercepted the probe before the server could answer; the 403
+    // we captured is the WAF's, not the server's auth layer. Suppress the
+    // "wrong status" finding so we don't accuse the operator of a bug that
+    // belongs to the CDN. Added 2026-12-03 per methodology risk-matrix
+    // audit of the shared HEADERS-001 / AUTH-007 CDN FP vector.
+    if (r.wafChallenge && status === 403) return []
+
     const www = r.invalidTokenWwwAuthenticate
     const wwwNote = www ? ` WWW-Authenticate: ${www}` : ' No WWW-Authenticate header on the response.'
 

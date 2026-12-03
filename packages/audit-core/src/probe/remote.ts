@@ -1,4 +1,5 @@
 import { detectPublicByDesign } from './ai-catalog'
+import { detectCdnVendor, detectWafChallenge } from '../checks/waf-detect'
 import { diffManifest, serverIdFromUrl } from '../lib/manifest'
 import { fileManifestStore, makeEntry, type ManifestStore } from '../lib/manifest-store'
 import type { HeadlessOauthResult, HeadlessProbeOutcome, RemoteProbe, TargetSnapshot, Transport } from '../types'
@@ -272,6 +273,9 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     const headers: Record<string, string> = {}
     initRes.headers.forEach((value, key) => { headers[key.toLowerCase()] = value })
     probe.responseHeaders = headers
+    const cdn = detectCdnVendor(headers)
+    if (cdn) probe.cdnVendor = cdn
+    if (detectWafChallenge(headers, initRes.status)) probe.wafChallenge = true
   }
 
   if (!endpoint) {
