@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { loadContentSection } from '@/lib/content'
 import { POSTS } from './_data'
 import { listWeeklyReports } from './_weekly'
 
@@ -15,8 +16,43 @@ function weeklyDisplayDate(r: { capturedAt: string | null; year: number; week: n
   return r.capturedAt ? r.capturedAt.slice(0, 10) : `${r.year}-W${String(r.week).padStart(2, '0')}`
 }
 
+interface IndexEntry {
+  slug: string
+  title: string
+  summary: string
+  date: string
+  readingMinutes: number | null
+  draft: boolean
+}
+
 export default function BlogIndex() {
-  const posts = POSTS.filter((p) => !p.draft || process.env.NODE_ENV !== 'production')
+  const showDrafts = process.env.NODE_ENV !== 'production'
+  // Posts come from two sources: the legacy TSX registry (_data.ts) and
+  // MDX files under content/blog. MDX wins when a slug collides — same
+  // rule as the `[slug]/page.tsx` renderer, so index and detail stay in
+  // sync. Sorted by date descending for the usual newest-first feed.
+  const tsx: IndexEntry[] = POSTS
+    .filter((p) => !p.draft || showDrafts)
+    .map((p) => ({
+      slug: p.slug,
+      title: p.title,
+      summary: p.summary,
+      date: p.date,
+      readingMinutes: p.readingMinutes,
+      draft: !!p.draft,
+    }))
+  const mdx: IndexEntry[] = loadContentSection('blog', showDrafts).map((e) => ({
+    slug: e.slug,
+    title: e.frontmatter.title,
+    summary: e.frontmatter.summary,
+    date: e.frontmatter.date,
+    readingMinutes: e.frontmatter.readingMinutes ?? null,
+    draft: e.frontmatter.draft,
+  }))
+  const mdxSlugs = new Set(mdx.map((e) => e.slug))
+  const posts = [...mdx, ...tsx.filter((p) => !mdxSlugs.has(p.slug))].sort((a, b) =>
+    b.date.localeCompare(a.date),
+  )
   const weekly = listWeeklyReports()
 
   return (
@@ -67,8 +103,12 @@ export default function BlogIndex() {
                 <Link href={`/blog/${p.slug}`} className="group block">
                   <div className="flex items-baseline gap-3 text-sm text-ink-mute mb-1">
                     <time dateTime={p.date}>{p.date}</time>
-                    <span>·</span>
-                    <span>{p.readingMinutes} min read</span>
+                    {p.readingMinutes !== null && (
+                      <>
+                        <span>·</span>
+                        <span>{p.readingMinutes} min read</span>
+                      </>
+                    )}
                     {p.draft && <span className="text-warn">· draft</span>}
                   </div>
                   <h3 className="text-xl font-medium text-ink group-hover:text-signal">{p.title}</h3>
