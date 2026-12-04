@@ -389,48 +389,136 @@ export interface DirectoryProbe {
   scopeManifest?: Record<string, string[]>
   shellExecCallSites?: ShellExecCallSite[]
   dependencyManifests?: DependencyManifest[]
+  /**
+   * True when the walk hit `maxFiles` before finishing. Surfaces as a
+   * PROBE finding so a scan on a large repo cannot be misread as "clean"
+   * when 840 files (of 2,840) were silently skipped.
+   */
+  truncated?: boolean
+  /**
+   * Count of files skipped because they exceeded `maxBytesPerFile`. Also
+   * surfaced as info so a 560 KB `server.js` is not silently missed.
+   */
+  skippedLargeCount?: number
+  /**
+   * Transport signals extracted from the scanned source. Powers
+   * SRC-DEP-001's reachability downgrade: a CVE that only bites over
+   * streamable-HTTP is less urgent on a stdio-only server.
+   */
+  transportSignals?: {
+    streamableHttp: boolean
+    sse: boolean
+    stdio: boolean
+  }
 }
 
 /**
- * A single call site in the scanned repository where an MCP tool handler
- * passes argument-derived data into a shell or subprocess. Powers
- * SRC-SHELL-001. The probe is conservative: it captures the line and a
- * short snippet; the check decides the severity based on whether the
- * concatenated expression touches a function parameter or request body
- * shape that an MCP tool caller controls.
+ * A single call site in the scanned repository where source code passes
+ * argument-derived data into a shell or subprocess. Powers SRC-SHELL-001.
+ *
+ * The probe collects the raw site; the check reads `area` + `hasHandler
+ * ContextInFile` + `firstArgKind` to decide severity. A call site inside
+ * a release script with a literal command stays at low; a call site
+ * inside an MCP tool handler with a dynamic argument is critical.
  *
  *   kind:
- *     js-exec        child_process.exec / execSync with concat/template arg
- *     js-spawn-shell spawn/spawnSync with { shell: true } and concat args
- *     py-subprocess  subprocess.run / .call / .Popen with shell=True
- *     py-os-system   os.system( with any dynamic input
+ *     js-exec           child_process.exec[Sync] with dynamic first arg
+ *     js-spawn-shell    spawn/spawnSync/execFile with /bin/sh + -c + non-literal,
+ *                       or any spawn-family call whose argv is dynamic AND the
+ *                       options object has a truthy `shell`
+ *     js-exec-async     execa / execaCommand / shelljs.exec with dynamic arg
+ *     js-eval           eval / new Function / vm.run* with dynamic arg
+ *     py-subprocess     subprocess.run/call/check_call/check_output/Popen/
+ *                       getoutput/getstatusoutput with shell=True + dynamic
+ *     py-asyncio-shell  asyncio.create_subprocess_shell with dynamic arg
+ *     py-os-system      os.system / os.popen with dynamic arg
+ *     py-pty-spawn      pty.spawn / pty.fork with shell command
  *
- * `taintSource` names the local identifier the shell string was built
- * from (e.g. `args`, `req.params`, `input`). The check uses this to
- * downgrade matches on literal commands with no dynamic input.
+ *   area:
+ *     handler   file contains an MCP tool/resource registration
+ *               (`server.tool(`, `@mcp.tool`, `setRequestHandler(CallTool…`)
+ *     build     file sits under scripts/, tools/, .github/, bin/, build/,
+ *               or is a build/release filename (postinstall.*, setup.py’s
+ *               scripts entry, release.*, bump.*, publish.*)
+ *     test      file is a test or fixture (handled by the walker, so only
+ *               applies to a site that slipped through)
+ *     other     everything else (library code, utilities, CLI entry)
+ *
+ *   firstArgKind:
+ *     literal   the first argument is a plain non-f/non-template string
+ *     dynamic   the first argument is interpolated, concatenated, a
+ *               variable, or the call itself wraps a template string
+ *
+ *   hasSanitizer:
+ *     true if a known sanitiser wraps the dynamic part
+ *     (`shlex.quote`, `shell-quote.quote`, `shellescape`, `Number(`,
+ *     `parseInt(`, literal-only ternary).
+ *
+ *   taintSource:
+ *     name of the first interpolated identifier, preserved for the
+ *     downgrade heuristic. When present, every interpolated expression
+ *     in the site's string was captured into `allTaintSources`; the
+ *     check downgrades only when *every* source is a module-level
+ *     constant (ALL_CAPS or _PATH/_BIN/_CMD/_EXECUTABLE suffix).
  */
 export interface ShellExecCallSite {
   path: string
   line: number
-  kind: 'js-exec' | 'js-spawn-shell' | 'py-subprocess' | 'py-os-system'
+  kind:
+    | 'js-exec'
+    | 'js-spawn-shell'
+    | 'js-exec-async'
+    | 'js-eval'
+    | 'py-subprocess'
+    | 'py-asyncio-shell'
+    | 'py-os-system'
+    | 'py-pty-spawn'
   snippet: string
+  area: 'handler' | 'build' | 'test' | 'other'
+  firstArgKind: 'literal' | 'dynamic'
+  hasHandlerContextInFile: boolean
+  hasSanitizer?: boolean
   taintSource?: string
+  allTaintSources?: string[]
 }
 
 /**
  * A parsed dependency manifest in the scanned repository. Powers
- * SRC-DEP-001 (cross-reference against audit-core's known-vulnerable
- * MCP SDK + supporting-library CVE table).
+ * SRC-DEP-001.
  *
  *   kind:
- *     npm        package.json (dependencies + devDependencies + peer)
- *     python-req requirements.txt / requirements-*.txt
- *     python-toml pyproject.toml ([project.dependencies] + [tool.poetry.dependencies])
+ *     npm        package.json
+ *     npm-lock   package-lock.json / pnpm-lock.yaml / yarn.lock / bun.lock
+ *     python-req requirements*.txt / constraints.txt / requirements*.in
+ *     python-toml pyproject.toml ([project] + [tool.poetry.dependencies] +
+ *                 [project.optional-dependencies] + [dependency-groups])
+ *     python-lock uv.lock / poetry.lock / pdm.lock / Pipfile.lock
+ *
+ * Each `deps` entry records `name`, `versionSpec` (as-written) and, when
+ * present, `extras` (e.g. `['cli']` for `mcp[cli]`) and `marker` (PEP 508
+ * env marker). `evaluated: 'not-registry'` tells the check to aggregate
+ * the entry into a single info finding per repo rather than evaluate the
+ * spec; this covers `catalog:`, `workspace:*`, `file:`, `link:`, git URLs,
+ * tarball URLs, `latest`, `next`, and `*`.
+ *
+ * `resolvedVersions` maps package name → version string pulled from the
+ * most authoritative lockfile that sits next to this manifest (or at the
+ * repo root for pnpm / uv). An entry wins over the spec: a `^1.25.2`
+ * range with a lockfile-resolved `1.32.0` evaluates against 1.32.0, not
+ * against the range's floor.
  */
 export interface DependencyManifest {
   path: string
-  kind: 'npm' | 'python-req' | 'python-toml'
-  deps: Array<{ name: string; versionSpec: string }>
+  kind: 'npm' | 'npm-lock' | 'python-req' | 'python-toml' | 'python-lock'
+  deps: Array<{
+    name: string
+    versionSpec: string
+    extras?: string[]
+    marker?: string
+    evaluated?: 'not-registry'
+    source?: 'dependencies' | 'devDependencies' | 'peerDependencies' | 'optionalDependencies'
+  }>
+  resolvedVersions?: Record<string, string>
 }
 
 export interface TargetSnapshot {

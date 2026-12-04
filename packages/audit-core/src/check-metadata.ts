@@ -310,16 +310,16 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
 
   // ===== SRC (hosted repo-scan) =====
   'SRC-SHELL-001': {
-    verification: 'source-confirmed',
+    verification: 'potential-fp',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Open the file at the line reported. Confirm that the first argument to the shell-executing call (`child_process.exec`, `spawn` with `{shell: true}`, `subprocess.run(…, shell=True)`, `os.system`) is built from a template literal / f-string interpolation or a string concatenation. Confirm that the interpolated identifier is reachable from an MCP tool handler (`tools/call` params).',
-    remediation: 'Switch to `execFile` / `spawn` with an argv array (Node) or `subprocess.run([...], shell=False)` (Python). If a shell is unavoidable for pipes or redirection, escape every interpolated value with `shell-quote` (Node) or `shlex.quote` (Python) and validate inputs against a strict allow-list first.',
+    reproductionSteps: 'Open the file at the line reported. Confirm that (1) the file registers an MCP tool, resource or prompt handler (e.g. `server.tool(`, `@mcp.tool`, `setRequestHandler(CallToolRequestSchema`), (2) the shell sink\'s first argument is dynamic (a template literal, f-string, concatenation or variable), and (3) the interpolated identifier is reachable from a `tools/call` params field. A hit in a build / release / install script is reported at low and is not a tool-handler bug.',
+    remediation: 'Switch to an argv-list API: `child_process.spawn` / `execFile` with the binary first and arguments as discrete array elements (Node), or `subprocess.run([...], shell=False)` / `asyncio.create_subprocess_exec(*argv)` (Python). If a shell is unavoidable (pipes, redirects), wrap every dynamic value with `shell-quote` (Node) or `shlex.quote` (Python) and validate against a strict allow-list first.',
   },
   'SRC-DEP-001': {
     verification: 'source-confirmed',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Open the manifest file at the reported path (`package.json`, `pyproject.toml`, `requirements*.txt`). Confirm that the declared version range for the named MCP SDK dependency could resolve to a version inside the CVE\'s vulnerable range. `npm view <pkg> versions` or `pip index versions <pkg>` shows the resolvable set.',
-    remediation: 'Pin the dependency to a version at or above the patched release named in the finding, lockfile included. For long-lived deployments, add a CI check that rejects a resolved version inside the vulnerable range on every dependency update.',
+    reproductionSteps: 'Open the manifest file at the reported path (`package.json`, `pyproject.toml`, `requirements*.txt`). If the finding names a lockfile-resolved version, inspect the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`) to confirm the version is inside the CVE\'s vulnerable range. If only the declared spec is named, no lockfile was found next to the manifest; a fresh install could resolve the range to a patched version.',
+    remediation: 'Upgrade the named dependency to the patched release named in the fix field, lockfile included (run `npm install` / `uv lock --upgrade-package <name>` / `poetry update <name>`). For long-lived deployments, add a CI check that rejects a resolved version inside the vulnerable range on every dependency update.',
   },
 
   // ===== META =====

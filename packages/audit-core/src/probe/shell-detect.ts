@@ -1,0 +1,748 @@
+import type { ShellExecCallSite } from '../types'
+
+/**
+ * Source-level shell-sink detection for SRC-SHELL-001.
+ *
+ * Two passes per file:
+ *   1. Collect metadata — imports (does this file import child_process /
+ *      execa / subprocess), aliases (`const r = promisify(exec)`), and
+ *      whether the file registers an MCP tool handler.
+ *   2. Scan for sink calls, extract each call's first argument span via a
+ *      balanced-paren walk, decide `literal` vs `dynamic`, and emit a
+ *      site with its area (handler / build / test / other).
+ *
+ * Decisions deliberately kept out of this module:
+ *   - severity → SRC-SHELL-001 reads `area`, `hasHandlerContextInFile`,
+ *     `firstArgKind`, `hasSanitizer` to decide critical / medium / low
+ *   - taint-source downgrade → check inspects `allTaintSources`
+ *   - FP suppression for sanitised values → check reads `hasSanitizer`
+ *
+ * Strings and comments are stripped (to spaces, keeping line numbers
+ * stable) before the sink scan so that patchbay's own comment at
+ * `probe/directory.ts:167` never produces a critical finding again.
+ */
+
+type JsSinkKind = 'js-exec' | 'js-spawn-shell' | 'js-exec-async' | 'js-eval'
+type PySinkKind = 'py-subprocess' | 'py-asyncio-shell' | 'py-os-system' | 'py-pty-spawn'
+
+const MAX_TEMPLATE_BODY = 2000
+const MAX_SITES_PER_FILE = 200
+
+// Handler-context markers. If any match in the file, SRC-SHELL-001 may
+// escalate findings in that file to critical. Otherwise a site stays at
+// medium with `verification: 'potential-fp'`. See checks/src-shell-001.
+const JS_HANDLER_RE =
+  /\b(?:server|mcpServer|app|srv)\.(?:tool|resource|prompt)\(|\bregisterTool\(|setRequestHandler\s*\(\s*CallToolRequestSchema|McpServer\(|Server\(.{0,80}?CallToolRequestSchema|fastMcp|FastMCP|@tool\b|new\s+Server\(/
+const PY_HANDLER_RE =
+  /@\s*(?:mcp|server|app)\s*\.\s*(?:tool|resource|prompt|call_tool|list_tools)|@server\.call_tool\(|\bFastMCP\s*\(|\bmcp\.server\.(?:fastmcp|lowlevel|stdio)|@mcp_server\.tool/
+
+// Build / release / install paths. A hit here downgrades critical to low
+// with verification: 'build-script', regardless of handler context.
+const BUILD_PATH_RE =
+  /(^|[\\/])(scripts?|tools?|bin|\.github|\.husky|build|release|publish|postinstall|preinstall)([\\/]|$)|^(postinstall|preinstall|release|bump|publish)\.(?:[mc]?js|ts|py)$|^setup\.py$/i
+
+// Sanitiser call fragments. If the first-arg span contains one of these
+// *wrapping* the dynamic part, the check downgrades the site to low/info.
+const SANITIZER_RE =
+  /\bshlex\.(?:quote|join)\s*\(|\b(?:shellescape|shellEscape|shellQuote)\s*\(|\b(?:shell[- _]?quote)?\.?quote\s*\(|\bNumber\s*\(|\bparseInt\s*\(|\bparseFloat\s*\(/
+
+// ---------- helpers ----------------------------------------------------------
+
+/** Replace every char inside a matched span with ' ', keeping '\n'. */
+function blank(text: string, start: number, end: number): string {
+  let out = text.slice(0, start)
+  for (let i = start; i < end; i++) out += text.charCodeAt(i) === 10 ? '\n' : ' '
+  return out + text.slice(end)
+}
+
+/**
+ * Strip JS/TS comments only. Keeps string literals intact so callers
+ * that need to inspect import specifiers / string contents (e.g. the
+ * import detector) can still read them.
+ */
+export function stripJsCommentsOnly(src: string): string {
+  let out = src
+  const n = src.length
+  const marks: Array<[number, number]> = []
+  let i = 0
+  while (i < n) {
+    const ch = src.charCodeAt(i)
+    if (ch === 47 && i + 1 < n) {
+      const next = src.charCodeAt(i + 1)
+      if (next === 47) {
+        let j = i + 2
+        while (j < n && src.charCodeAt(j) !== 10) j++
+        marks.push([i, j])
+        i = j
+        continue
+      }
+      if (next === 42) {
+        let j = i + 2
+        while (j < n - 1 && !(src.charCodeAt(j) === 42 && src.charCodeAt(j + 1) === 47)) j++
+        const end = Math.min(n, j + 2)
+        marks.push([i, end])
+        i = end
+        continue
+      }
+    }
+    if (ch === 34 || ch === 39 || ch === 96) {
+      const quote = ch
+      let j = i + 1
+      while (j < n) {
+        const c = src.charCodeAt(j)
+        if (c === 92) { j += 2; continue }
+        if (quote === 96 && c === 36 && src.charCodeAt(j + 1) === 123) {
+          let depth = 1
+          j += 2
+          while (j < n && depth > 0) {
+            const cc = src.charCodeAt(j)
+            if (cc === 123) depth++
+            else if (cc === 125) depth--
+            j++
+          }
+          continue
+        }
+        if (c === quote) { j++; break }
+        j++
+      }
+      i = j
+      continue
+    }
+    i++
+  }
+  for (const [s, e] of marks) out = blank(out, s, e)
+  return out
+}
+
+/**
+ * Strip JS/TS comments AND the interior of string literals (keeping the
+ * delimiters and `${…}` interpolation holes so `isLiteralString` on an
+ * arg span still decides correctly).
+ *
+ * Without the string-interior strip the sink regex matched the text
+ * "new Function(string)" inside an evidence message: a classic FP.
+ * We preserve newlines so line numbers stay stable.
+ */
+export function stripJsComments(src: string): string {
+  let out = src
+  const n = src.length
+  const marks: Array<[number, number]> = []
+  let i = 0
+  while (i < n) {
+    const ch = src.charCodeAt(i)
+    if (ch === 47 /* '/' */ && i + 1 < n) {
+      const next = src.charCodeAt(i + 1)
+      if (next === 47 /* '/' */) {
+        let j = i + 2
+        while (j < n && src.charCodeAt(j) !== 10) j++
+        marks.push([i, j])
+        i = j
+        continue
+      }
+      if (next === 42 /* '*' */) {
+        let j = i + 2
+        while (j < n - 1 && !(src.charCodeAt(j) === 42 && src.charCodeAt(j + 1) === 47)) j++
+        const end = Math.min(n, j + 2)
+        marks.push([i, end])
+        i = end
+        continue
+      }
+    }
+    if (ch === 34 /* " */ || ch === 39 /* ' */ || ch === 96 /* ` */) {
+      const quote = ch
+      const strStart = i + 1
+      let j = i + 1
+      let depth = 0
+      // Blank string contents so an exec(...) or new Function(...)
+      // mentioned inside a string literal does not become a sink match.
+      // For template literals we keep the `${ ... }` interpolation holes
+      // live so isLiteralString still sees them.
+      const stringSpans: Array<[number, number]> = []
+      let interiorStart = strStart
+      while (j < n) {
+        const c = src.charCodeAt(j)
+        if (c === 92 /* \\ */) { j += 2; continue }
+        if (quote === 96 && c === 36 && src.charCodeAt(j + 1) === 123) {
+          // close the current blankable interior span
+          if (j > interiorStart) stringSpans.push([interiorStart, j])
+          depth = 1
+          j += 2
+          while (j < n && depth > 0) {
+            const cc = src.charCodeAt(j)
+            if (cc === 123) depth++
+            else if (cc === 125) depth--
+            j++
+          }
+          interiorStart = j
+          continue
+        }
+        if (c === quote) {
+          if (j > interiorStart) stringSpans.push([interiorStart, j])
+          j++
+          break
+        }
+        j++
+      }
+      for (const span of stringSpans) marks.push(span)
+      i = j
+      continue
+    }
+    i++
+  }
+  for (const [s, e] of marks) out = blank(out, s, e)
+  return out
+}
+
+/**
+ * Strip Python comments and docstrings (`"""…"""` / `'''…'''` at module,
+ * class or function scope). To keep this fast we strip ALL triple-quoted
+ * strings, not just the ones that are syntactically docstrings. A
+ * subprocess call that interpolates into `"""…"""` is rare; even when it
+ * exists we lose the signal only on that one sub-shape.
+ */
+export function stripPyComments(src: string): string {
+  let out = src
+  const n = src.length
+  const marks: Array<[number, number]> = []
+  let i = 0
+  while (i < n) {
+    const ch = src.charCodeAt(i)
+    if (ch === 35 /* # */) {
+      let j = i + 1
+      while (j < n && src.charCodeAt(j) !== 10) j++
+      marks.push([i, j])
+      i = j
+      continue
+    }
+    const is3q = (q: number) =>
+      i + 2 < n && src.charCodeAt(i) === q && src.charCodeAt(i + 1) === q && src.charCodeAt(i + 2) === q
+    if (is3q(34) || is3q(39)) {
+      const q = ch
+      let j = i + 3
+      while (j < n - 2 && !(src.charCodeAt(j) === q && src.charCodeAt(j + 1) === q && src.charCodeAt(j + 2) === q)) {
+        if (src.charCodeAt(j) === 92) { j += 2; continue }
+        j++
+      }
+      const end = Math.min(n, j + 3)
+      marks.push([i, end])
+      i = end
+      continue
+    }
+    if (ch === 34 /* " */ || ch === 39 /* ' */) {
+      const quote = ch
+      let j = i + 1
+      while (j < n && src.charCodeAt(j) !== quote) {
+        if (src.charCodeAt(j) === 92) { j += 2; continue }
+        if (src.charCodeAt(j) === 10) break
+        j++
+      }
+      // Do NOT blank Python string interiors: isLiteralString needs to
+      // see `{name}` inside f-strings to decide dynamic vs literal.
+      // Python sinks require strict name-prefix matches (`subprocess.`,
+      // `os.`, `asyncio.`) so a sink name casually appearing inside a
+      // Python string literal is rare in practice.
+      i = j + 1
+      continue
+    }
+    i++
+  }
+  for (const [s, e] of marks) out = blank(out, s, e)
+  return out
+}
+
+/** Find balanced closing paren for the opening paren at `openIdx`. */
+function findCloseParen(text: string, openIdx: number): number {
+  let depth = 1
+  let i = openIdx + 1
+  const n = text.length
+  while (i < n && depth > 0) {
+    const ch = text.charCodeAt(i)
+    // Skip strings so a `)` inside a literal does not close the call.
+    if (ch === 34 || ch === 39 || ch === 96) {
+      const quote = ch
+      i++
+      let depth2 = 0
+      while (i < n) {
+        const c = text.charCodeAt(i)
+        if (c === 92) { i += 2; continue }
+        if (quote === 96 && c === 36 && text.charCodeAt(i + 1) === 123) {
+          depth2 = 1
+          i += 2
+          while (i < n && depth2 > 0) {
+            const cc = text.charCodeAt(i)
+            if (cc === 123) depth2++
+            else if (cc === 125) depth2--
+            i++
+          }
+          continue
+        }
+        if (c === quote) { i++; break }
+        i++
+      }
+      continue
+    }
+    if (ch === 40) depth++
+    else if (ch === 41) depth--
+    if (depth === 0) return i
+    i++
+  }
+  return -1
+}
+
+/**
+ * Split a call's argument list at top-level commas. Returns the
+ * substrings as [start, end] offsets into `text`. Respects strings and
+ * nested parens/brackets/braces.
+ */
+function splitArgs(text: string, startAfterOpen: number, closeIdx: number): Array<[number, number]> {
+  const out: Array<[number, number]> = []
+  let s = startAfterOpen
+  let i = startAfterOpen
+  let depth = 0
+  while (i < closeIdx) {
+    const ch = text.charCodeAt(i)
+    if (ch === 34 || ch === 39 || ch === 96) {
+      const quote = ch
+      i++
+      while (i < closeIdx) {
+        const c = text.charCodeAt(i)
+        if (c === 92) { i += 2; continue }
+        if (quote === 96 && c === 36 && text.charCodeAt(i + 1) === 123) {
+          let d = 1
+          i += 2
+          while (i < closeIdx && d > 0) {
+            const cc = text.charCodeAt(i)
+            if (cc === 123) d++
+            else if (cc === 125) d--
+            i++
+          }
+          continue
+        }
+        if (c === quote) { i++; break }
+        i++
+      }
+      continue
+    }
+    if (ch === 40 || ch === 91 || ch === 123) depth++
+    else if (ch === 41 || ch === 93 || ch === 125) depth--
+    else if (ch === 44 && depth === 0) {
+      out.push([s, i])
+      s = i + 1
+    }
+    i++
+  }
+  out.push([s, closeIdx])
+  return out
+}
+
+/** True if `arg` is a plain non-f, non-template string literal with no interpolation. */
+export function isLiteralString(arg: string): 'literal' | 'dynamic' {
+  const s = arg.trim()
+  // Template literal: `...` — literal only if no ${ inside
+  if (s.startsWith('`') && s.endsWith('`') && s.length >= 2) {
+    const body = s.slice(1, -1)
+    return body.includes('${') ? 'dynamic' : 'literal'
+  }
+  // Single or double quoted
+  for (const q of ['"', "'"] as const) {
+    if (s.startsWith(q) && s.endsWith(q) && s.length >= 2) {
+      // Literal unless there's a `+` outside the quotes meaning string
+      // concatenation beyond this one literal. splitArgs gave us one arg,
+      // but a concatenation would be `'a' + x` which we treat as dynamic.
+      // Here s is the whole arg; concat-with-other happens outside this.
+      return 'literal'
+    }
+  }
+  // Python f-string: f"..." / f'...' / rf"..." / F"..."
+  if (/^[rbuRBU]{0,2}[fF][rbuRBU]{0,2}\s*['"]/.test(s)) {
+    const quote = s.match(/['"]/)![0]
+    const body = s.slice(s.indexOf(quote) + 1, s.lastIndexOf(quote))
+    return body.includes('{') && !body.replace(/\{\{/g, '').replace(/\}\}/g, '').match(/^[^{]*$/)
+      ? 'dynamic'
+      : 'literal'
+  }
+  // Python / JS plain Unicode / raw string → literal if quoted
+  if (/^[rbuRBU]{1,2}\s*['"]/.test(s)) return 'literal'
+  // String concat: any `+` outside quotes
+  if (/^(['"].*['"]\s*\+\s*)|(\s*\+\s*['"].*['"]\s*$)/.test(s)) return 'dynamic'
+  // Python % formatting or .format
+  if (/%\s*[a-zA-Z_]/.test(s) || /\.format\s*\(/.test(s)) return 'dynamic'
+  // argv list `[…]` — literal if every element is a literal; otherwise dynamic
+  if (s.startsWith('[') && s.endsWith(']')) {
+    return s.includes('${') || /\{[a-zA-Z_]/.test(s) || /\+/.test(s) ? 'dynamic' : 'literal'
+  }
+  // Anything else (variable, function call, member access) → dynamic
+  return 'dynamic'
+}
+
+/**
+ * Collect interpolated identifiers in a template/f-string. Only the top-
+ * level `${…}` or `{…}` is inspected; nested calls are walked only for
+ * their first identifier. Capped at a handful of entries per site.
+ */
+function collectTaintSources(firstArg: string): string[] {
+  const out: string[] = []
+  const s = firstArg
+  // JS template literal
+  const tplRe = /\$\{\s*([A-Za-z_$][\w$.]*)/g
+  let m: RegExpExecArray | null
+  while ((m = tplRe.exec(s)) !== null && out.length < 10) out.push(m[1]!)
+  // Python f-string {…}
+  const pyRe = /\{\s*([A-Za-z_][\w.]*)/g
+  while ((m = pyRe.exec(s)) !== null && out.length < 10) out.push(m[1]!)
+  // JS concat: first `+ identifier` form
+  const concatRe = /['"]\s*\+\s*([A-Za-z_$][\w$.]*)/g
+  while ((m = concatRe.exec(s)) !== null && out.length < 10) out.push(m[1]!)
+  return out
+}
+
+function lineOfOffset(text: string, offset: number): number {
+  // precomputed? For now just count newlines. The caller runs once per site.
+  let line = 1
+  for (let i = 0; i < offset; i++) if (text.charCodeAt(i) === 10) line++
+  return line
+}
+
+function snippetAtLine(text: string, line: number): string {
+  const lines = text.split('\n')
+  return (lines[line - 1] ?? '').trim().slice(0, 240)
+}
+
+function areaFor(relPath: string, hasHandler: boolean): ShellExecCallSite['area'] {
+  if (BUILD_PATH_RE.test(relPath)) return 'build'
+  if (hasHandler) return 'handler'
+  return 'other'
+}
+
+// ---------- JS detection -----------------------------------------------------
+
+interface JsFileCtx {
+  imports: {
+    childProcess: boolean
+    execa: boolean
+    shelljs: boolean
+  }
+  // Names of local identifiers bound to a shell sink.
+  //   const execAsync = promisify(exec)  → { execAsync: 'js-exec' }
+  //   const { exec: run } = require('child_process') → { run: 'js-exec' }
+  //   const { spawn } = await import('child_process') → { spawn: 'js-spawn-shell' }
+  sinkAliases: Map<string, JsSinkKind>
+}
+
+function collectJsImports(stripped: string): JsFileCtx {
+  const ctx: JsFileCtx = {
+    imports: { childProcess: false, execa: false, shelljs: false },
+    sinkAliases: new Map(),
+  }
+  const esmImport = /import\s+(?:(?:[\w*{}\s,]+)\s+from\s+)?['"]([^'"]+)['"]/g
+  let m: RegExpExecArray | null
+  while ((m = esmImport.exec(stripped)) !== null) {
+    const src = m[1]!
+    if (src === 'child_process' || src === 'node:child_process') ctx.imports.childProcess = true
+    if (src === 'execa' || src.startsWith('execa/')) ctx.imports.execa = true
+    if (src === 'shelljs') ctx.imports.shelljs = true
+  }
+  const cjsRequire = /require\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+  while ((m = cjsRequire.exec(stripped)) !== null) {
+    const src = m[1]!
+    if (src === 'child_process' || src === 'node:child_process') ctx.imports.childProcess = true
+    if (src === 'execa') ctx.imports.execa = true
+    if (src === 'shelljs') ctx.imports.shelljs = true
+  }
+  // Destructured child_process sink: const { exec, execSync, spawn } = require('child_process')
+  const destructRe =
+    /(?:const|let|var)\s*\{\s*([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['"]child_process['"]\s*\)/g
+  while ((m = destructRe.exec(stripped)) !== null) {
+    for (const pair of m[1]!.split(',')) {
+      const parts = pair.split(':').map((s) => s.trim())
+      const orig = parts[0]
+      const local = (parts[1] ?? parts[0] ?? '').trim()
+      if (!orig || !local) continue
+      if (orig === 'exec' || orig === 'execSync') ctx.sinkAliases.set(local, 'js-exec')
+      else if (orig === 'spawn' || orig === 'spawnSync') ctx.sinkAliases.set(local, 'js-spawn-shell')
+    }
+  }
+  // promisify(exec) / promisify(execSync) / promisify(child_process.exec)
+  const promRe =
+    /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:util|node:util|[\w$]+)\.)?promisify\s*\(\s*(?:[\w$]+\.)?(exec|execSync|execFile|execFileSync)\s*\)/g
+  while ((m = promRe.exec(stripped)) !== null) {
+    const alias = m[1]!
+    const kind = m[2]!.startsWith('execFile') ? 'js-spawn-shell' : 'js-exec'
+    ctx.sinkAliases.set(alias, kind as JsSinkKind)
+  }
+  // execa destructure: const { execa, execaCommand, $ } = require('execa')
+  const execaDestruct = /(?:const|let|var)\s*\{\s*([^}]*)\}\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*['"]execa['"]\s*\)/g
+  while ((m = execaDestruct.exec(stripped)) !== null) {
+    for (const pair of m[1]!.split(',')) {
+      const parts = pair.split(':').map((s) => s.trim())
+      const orig = parts[0]
+      const local = (parts[1] ?? parts[0] ?? '').trim()
+      if (!orig || !local) continue
+      if (orig === 'execa' || orig === 'execaCommand' || orig === 'execaCommandSync' || orig === 'execaSync') {
+        ctx.sinkAliases.set(local, 'js-exec-async')
+      }
+    }
+  }
+  return ctx
+}
+
+export function detectJsSinks(
+  text: string,
+  relPath: string,
+  out: ShellExecCallSite[],
+): { hasHandler: boolean; transport: { streamableHttp: boolean; sse: boolean; stdio: boolean } } {
+  const commentStripped = stripJsCommentsOnly(text)
+  const stripped = stripJsComments(text) // + string interiors blanked
+  const hasHandler = JS_HANDLER_RE.test(commentStripped)
+  const transport = {
+    streamableHttp: /StreamableHTTP(?:Server)?Transport|streamable[-_]http/.test(commentStripped),
+    sse: /SSEServerTransport|EventSource|Server-Sent|text\/event-stream/.test(commentStripped),
+    stdio: /StdioServerTransport|stdio_server|stdio\.Transport/.test(commentStripped),
+  }
+  const ctx = collectJsImports(commentStripped)
+
+  // Name set to scan for. We look for the name followed by `(`, then
+  // extract the first-arg span via balanced-paren walk.
+  const explicitSinks: Record<string, JsSinkKind> = {
+    'child_process.exec': 'js-exec',
+    'child_process.execSync': 'js-exec',
+    'cp.exec': 'js-exec',
+    'cp.execSync': 'js-exec',
+    'child_process.spawn': 'js-spawn-shell',
+    'child_process.spawnSync': 'js-spawn-shell',
+    'cp.spawn': 'js-spawn-shell',
+    'cp.spawnSync': 'js-spawn-shell',
+    'child_process.execFile': 'js-spawn-shell',
+    'child_process.execFileSync': 'js-spawn-shell',
+    eval: 'js-eval',
+    'vm.runInNewContext': 'js-eval',
+    'vm.runInThisContext': 'js-eval',
+    'vm.runInContext': 'js-eval',
+    'shelljs.exec': 'js-exec-async',
+    'sh.exec': 'js-exec-async',
+    execa: 'js-exec-async',
+    execaCommand: 'js-exec-async',
+    execaSync: 'js-exec-async',
+    execaCommandSync: 'js-exec-async',
+    '$': 'js-exec-async', // zx tag-fn — technically safe (escapes interpolations) but worth surfacing
+  }
+  const bareSinks: Record<string, JsSinkKind> = {}
+  // Bare `exec(…)` only if file imports child_process.
+  if (ctx.imports.childProcess) {
+    bareSinks.exec = 'js-exec'
+    bareSinks.execSync = 'js-exec'
+    bareSinks.spawn = 'js-spawn-shell'
+    bareSinks.spawnSync = 'js-spawn-shell'
+    bareSinks.execFile = 'js-spawn-shell'
+    bareSinks.execFileSync = 'js-spawn-shell'
+  }
+  // Add aliases (from promisify + destructure).
+  for (const [alias, kind] of ctx.sinkAliases) bareSinks[alias] = kind
+  // `new Function(…)`
+  const newFnPositions = findNewFunctionCalls(stripped)
+
+  // Build a single search regex for performance, then re-classify by name.
+  const explicitNames = Object.keys(explicitSinks).map(escapeRe).join('|')
+  const bareNames = Object.keys(bareSinks).map(escapeRe).join('|')
+  const parts: string[] = []
+  if (explicitNames) parts.push(`(?:${explicitNames})`)
+  if (bareNames) parts.push(`(?<![\\w$.])(?:${bareNames})`)
+  if (parts.length === 0 && newFnPositions.length === 0) return { hasHandler, transport }
+
+  if (parts.length > 0) {
+    const scanRe = new RegExp(`\\b(${parts.join('|')})\\s*\\(`, 'g')
+    let m: RegExpExecArray | null
+    while ((m = scanRe.exec(stripped)) !== null) {
+      if (out.length >= MAX_SITES_PER_FILE) break
+      const name = m[1]!
+      const kind = explicitSinks[name] ?? bareSinks[name]
+      if (!kind) continue
+      const openIdx = stripped.indexOf('(', m.index + name.length)
+      if (openIdx < 0) continue
+      const closeIdx = findCloseParen(stripped, openIdx)
+      if (closeIdx < 0) continue
+      const args = splitArgs(stripped, openIdx + 1, closeIdx)
+      const first = args[0]
+      if (!first) continue
+      const firstSrc = stripped.slice(first[0], first[1])
+      if (firstSrc.length > MAX_TEMPLATE_BODY) continue // skip adversarial template
+      const firstArgKind = isLiteralString(firstSrc)
+      // Specialisation: spawn/execFile without a shell option on a literal
+      // program and only an argv list is safe, not a sink. We flag it only
+      // when (a) program is /bin/sh | bash | zsh with argv containing -c
+      // and a dynamic value, or (b) options object (any later arg) has
+      // `shell: true` (truthy) and some argument is dynamic.
+      if (kind === 'js-spawn-shell') {
+        const sinkShape = decideSpawnShape(firstSrc, args.map(([s, e]) => stripped.slice(s, e)))
+        if (sinkShape === 'safe') continue
+        if (sinkShape === 'literal' && firstArgKind === 'literal') continue
+      }
+      // `exec` / `execSync` / aliases: require dynamic first arg.
+      if ((kind === 'js-exec' || kind === 'js-exec-async') && firstArgKind === 'literal') continue
+      if (kind === 'js-eval' && firstArgKind === 'literal') continue
+      const line = lineOfOffset(text, m.index)
+      const taintList = collectTaintSources(firstSrc)
+      const area = areaFor(relPath, hasHandler)
+      const hasSanitizer = SANITIZER_RE.test(firstSrc)
+      out.push({
+        path: relPath,
+        line,
+        kind,
+        snippet: snippetAtLine(text, line),
+        area,
+        firstArgKind,
+        hasHandlerContextInFile: hasHandler,
+        hasSanitizer: hasSanitizer || undefined,
+        taintSource: taintList[0],
+        allTaintSources: taintList.length > 0 ? taintList : undefined,
+      })
+    }
+  }
+  for (const idx of newFnPositions) {
+    if (out.length >= MAX_SITES_PER_FILE) break
+    const openIdx = stripped.indexOf('(', idx)
+    if (openIdx < 0) continue
+    const closeIdx = findCloseParen(stripped, openIdx)
+    if (closeIdx < 0) continue
+    const args = splitArgs(stripped, openIdx + 1, closeIdx)
+    const last = args[args.length - 1]
+    if (!last) continue
+    const lastSrc = stripped.slice(last[0], last[1])
+    if (isLiteralString(lastSrc) === 'literal') continue
+    const line = lineOfOffset(text, idx)
+    out.push({
+      path: relPath,
+      line,
+      kind: 'js-eval',
+      snippet: snippetAtLine(text, line),
+      area: areaFor(relPath, hasHandler),
+      firstArgKind: 'dynamic',
+      hasHandlerContextInFile: hasHandler,
+    })
+  }
+  return { hasHandler, transport }
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function findNewFunctionCalls(stripped: string): number[] {
+  const re = /\bnew\s+Function\s*\(/g
+  const out: number[] = []
+  let m: RegExpExecArray | null
+  while ((m = re.exec(stripped)) !== null) out.push(m.index)
+  return out
+}
+
+/**
+ * Decide spawn / execFile shape:
+ *   - `safe` → argv list with no shell: true; e.g. spawn('git', ['status'])
+ *   - `literal` → shell:true present but first arg is a literal: skip (not an injection)
+ *   - `sink` → shell interpretation + dynamic value somewhere
+ */
+function decideSpawnShape(firstSrc: string, allArgs: string[]): 'safe' | 'literal' | 'sink' {
+  const rest = allArgs.slice(1).join(' ')
+  const hasShellTrue = /\bshell\s*:\s*(?:true|['"][^'"]*['"]|process\.\w+)/.test(rest)
+  // sh/bash + -c argv shape: spawn('sh', ['-c', cmd])
+  const isShellProgram = /^['"](?:\/bin\/)?(?:sh|bash|zsh|cmd(?:\.exe)?|powershell|pwsh)['"]$/.test(firstSrc.trim())
+  if (isShellProgram) {
+    const argv = allArgs[1] ?? ''
+    if (/\[\s*['"](?:-l?c|\/c|-Command)['"]/.test(argv)) {
+      // check the item after -c
+      const dashCItem = argv.match(/\[\s*['"](?:-l?c|\/c|-Command)['"]\s*,\s*([^,\]]+)/)
+      if (dashCItem && isLiteralString(dashCItem[1]!) === 'dynamic') return 'sink'
+      return 'literal'
+    }
+  }
+  if (hasShellTrue) {
+    // dynamic anywhere in args → sink
+    for (const a of allArgs) if (isLiteralString(a) === 'dynamic') return 'sink'
+    return 'literal'
+  }
+  return 'safe'
+}
+
+// ---------- Python detection -------------------------------------------------
+
+export function detectPySinks(
+  text: string,
+  relPath: string,
+  out: ShellExecCallSite[],
+): { hasHandler: boolean; transport: { streamableHttp: boolean; sse: boolean; stdio: boolean } } {
+  const stripped = stripPyComments(text)
+  const hasHandler = PY_HANDLER_RE.test(stripped)
+  const transport = {
+    streamableHttp: /streamable_http|StreamableHTTPSessionManager|streamable-http/.test(stripped),
+    sse: /from\s+mcp\.server\.sse\b|SseServerTransport|text\/event-stream/.test(stripped),
+    stdio: /from\s+mcp\.server\.stdio\b|stdio_server/.test(stripped),
+  }
+
+  interface PyPattern { re: RegExp; kind: PySinkKind; needsShellKw: boolean; firstArgIdx: number }
+  const patterns: PyPattern[] = [
+    { re: /\bsubprocess\.(?:run|call|check_call|check_output|Popen)\s*\(/g, kind: 'py-subprocess', needsShellKw: true, firstArgIdx: 0 },
+    { re: /\bsubprocess\.(?:getoutput|getstatusoutput)\s*\(/g, kind: 'py-subprocess', needsShellKw: false, firstArgIdx: 0 },
+    { re: /\bos\.(?:system|popen)\s*\(/g, kind: 'py-os-system', needsShellKw: false, firstArgIdx: 0 },
+    { re: /\basyncio\.create_subprocess_shell\s*\(/g, kind: 'py-asyncio-shell', needsShellKw: false, firstArgIdx: 0 },
+    { re: /\bpty\.(?:spawn|fork)\s*\(/g, kind: 'py-pty-spawn', needsShellKw: false, firstArgIdx: 0 },
+  ]
+  // `from subprocess import run` / `from subprocess import run as sh`
+  const bareRunAliases = new Set<string>()
+  const importFrom = /from\s+subprocess\s+import\s+([^\n]+)/g
+  let m: RegExpExecArray | null
+  while ((m = importFrom.exec(stripped)) !== null) {
+    for (const part of m[1]!.split(',')) {
+      const parts = part.trim().split(/\s+as\s+/)
+      const orig = parts[0]!.trim()
+      const local = (parts[1] ?? parts[0]!).trim()
+      if (['run', 'call', 'check_call', 'check_output', 'Popen', 'getoutput', 'getstatusoutput'].includes(orig)) {
+        bareRunAliases.add(local)
+      }
+    }
+  }
+  if (bareRunAliases.size > 0) {
+    const names = [...bareRunAliases].map(escapeRe).join('|')
+    patterns.push({
+      re: new RegExp(`\\b(?<![\\w.])(?:${names})\\s*\\(`, 'g'),
+      kind: 'py-subprocess',
+      needsShellKw: true,
+      firstArgIdx: 0,
+    })
+  }
+  for (const pat of patterns) {
+    pat.re.lastIndex = 0
+    while ((m = pat.re.exec(stripped)) !== null) {
+      if (out.length >= MAX_SITES_PER_FILE) break
+      const openIdx = stripped.indexOf('(', m.index)
+      if (openIdx < 0) continue
+      const closeIdx = findCloseParen(stripped, openIdx)
+      if (closeIdx < 0) continue
+      const span = stripped.slice(openIdx + 1, closeIdx)
+      if (span.length > MAX_TEMPLATE_BODY) continue
+      if (pat.needsShellKw && !/\bshell\s*=\s*True\b/.test(span)) continue
+      const args = splitArgs(stripped, openIdx + 1, closeIdx)
+      const first = args[pat.firstArgIdx]
+      if (!first) continue
+      const firstSrc = stripped.slice(first[0], first[1]).trim()
+      const firstArgKind = isLiteralString(firstSrc)
+      if (firstArgKind === 'literal') continue
+      const line = lineOfOffset(text, m.index)
+      const taintList = collectTaintSources(firstSrc)
+      const area = areaFor(relPath, hasHandler)
+      const hasSanitizer = SANITIZER_RE.test(firstSrc)
+      out.push({
+        path: relPath,
+        line,
+        kind: pat.kind,
+        snippet: snippetAtLine(text, line),
+        area,
+        firstArgKind,
+        hasHandlerContextInFile: hasHandler,
+        hasSanitizer: hasSanitizer || undefined,
+        taintSource: taintList[0],
+        allTaintSources: taintList.length > 0 ? taintList : undefined,
+      })
+    }
+  }
+  return { hasHandler, transport }
+}
