@@ -1,0 +1,164 @@
+---
+title: "Open-Source MCP Security Scanners 2026"
+date: "2027-01-08"
+summary: "Every open-source MCP security scanner we could find in December 2026 compared on license, deploy target, and core angle. Includes patchbay, mcp-scan, Cisco MCP Scanner, trustmcp, and seven more."
+draft: false
+author: patchbay
+---
+
+## TL;DR
+
+MCP security scanning is a new category and the tooling reflects that. In December 2026 there are at least ten open-source scanners for Model Context Protocol servers, with meaningful overlap in what they check and significant differences in how they ship and who they are built for.
+
+This page compares every one we could find: scanning model, language, deployment target, license, maintainer, and the one angle each project leans into. We ship patchbay and we call that out at the top so you can weigh the read accordingly. Every competitor link is included so you can evaluate for yourself.
+
+## The scanners
+
+| Tool | Language | License | Deploy | Core angle | Public leaderboard |
+|------|----------|---------|--------|------------|---------------------|
+| **patchbay** | TypeScript / Node | MIT | CLI, GitHub Action, hosted (Jan 2027) | OAuth 2.1 RFC depth + public leaderboard | Yes, weekly rescans |
+| **Invariant Labs mcp-scan** | Python | Apache 2.0 | Local CLI | Tool poisoning + tool pinning | No |
+| **Cisco MCP Scanner** | Python | Apache 2.0 | CLI | YARA + LLM + Cisco AI Defense | No |
+| **trustmcp** | Python | MIT | CLI | A-F grade + static + dynamic + auth | No |
+| **mcpscanner/cli** | Go | Apache 2.0 | CLI | HTTP/SSE endpoints + config files | No |
+| **Ramparts** | Rust | MIT | CLI | Scans servers including GitHub Copilot MCP | No |
+| **mcpsec** | Rust | Apache 2.0 | Cargo-installable | Rust-native speed | No |
+| **mcp-audit** | Python | Apache 2.0 | Local CLI | Privacy-first, no telemetry | No |
+| **mcpvuln** | Python | MIT | CLI | Source-code focused, honest about FPs | No |
+| **ogulcanaydogan/mcp-security-scanner** | Python | MIT | PyPI | Prompt injection + poisoning + rug-pull | No |
+| **Snyk Studio / Snyk MCP Server** | ? | Commercial | Snyk CLI | Agent-first SAST / SCA / IaC via MCP | No |
+
+## How to pick
+
+MCP security risk sits in four different places and no single scanner covers all four. Map your risk first, then pick the tool.
+
+**You ship an MCP server.**
+
+You need audit-before-release. Your scanner must integrate into CI, emit standardized output (SARIF), and gate merges on critical findings. Best fit: patchbay (GitHub Action + SARIF + OAuth RFC depth), Cisco MCP Scanner (YARA + LLM inspection), or trustmcp (A-F grade + SARIF).
+
+**You consume MCP servers installed on your machine.**
+
+You need supply-chain protection against tool-description rug pulls. Your scanner must inventory what you have installed and alert when tool definitions change. Best fit: Invariant Labs mcp-scan (tool pinning).
+
+**You run MCP servers in production and want runtime protection.**
+
+Scanning alone cannot stop a malicious tool result at call time. Pair any scanner with a runtime gateway: Docker MCP Gateway, Cloudflare MCP server portals, Pomerium, or Lasso MCP Gateway.
+
+**You want to audit MCP servers you do not control (vendor review, due diligence).**
+
+You need a scanner that works against a remote endpoint with minimal access. Best fit: patchbay CLI against the public URL, Ramparts, or mcpscanner/cli.
+
+## Deep dive: each tool
+
+### patchbay (our tool: disclose, then compare)
+
+Built in TypeScript, MIT-licensed, ships as a CLI (`npx @patchbay-nebius/audit-core`), a GitHub Action, and a hosted continuous version launching 01.01.2027. Core strength: OAuth 2.1 depth checks against RFC 9728, 7636, 8707, 9207, plus transport headers, exposed secrets, tool poisoning, manifest drift, and CVE-backed check coverage.
+
+patchbay publishes a public leaderboard that rescans every public MCP server in the registry weekly and grades them A to F with the full findings list. Scoring code is shared between the scanner and the leaderboard so a fresh scan matches the public grade.
+
+Honest posture: patchbay had a measured 21.6% false-positive rate on a recent cold-outreach batch, which triggered a scanner-FP-cleanup week and canonical scoring normalization. A follow-up measurement in December 2026 on 100 hosts showed 50.8% isolated FP suppression on AUTH checks (94% on AUTH-005 specifically). FPs are an engineered-down problem, not a solved one.
+
+Links: [Website](https://patchbay-mcp.dev), [GitHub](https://github.com/GodSmasher/patchbay)
+
+### Invariant Labs mcp-scan
+
+Python, Apache 2.0, installs via `uvx mcp-scan@latest`. Core strength: tool poisoning and tool-description pinning. Hashes tool descriptions so rug pulls get flagged. Designed for local machine use against installed MCP servers.
+
+Best fit if your main risk is "an MCP server I installed changed its tool definitions mid-flight."
+
+Links: [GitHub](https://github.com/invariantlabs-ai/mcp-scan), [Blog introduction](https://invariantlabs.ai/blog/introducing-mcp-scan)
+
+### Cisco MCP Scanner
+
+Python, Apache 2.0, backed by Cisco AI Defense. Three engines: YARA rules, LLM-based analysis, and the Cisco AI Defense inspect API. Scans MCP tools, prompts, resources, and server instructions.
+
+Best fit if you already use Cisco AI Defense or want a scanner backed by a large vendor's threat intel.
+
+Links: [GitHub](https://github.com/cisco-ai-defense/mcp-scanner)
+
+### trustmcp
+
+Python, MIT-licensed, A-F grade system with SARIF output. Covers static checks, dynamic probing with fuzzing, and authentication checks. Closest feature-match to patchbay on grade + SARIF output.
+
+Links: [PyPI](https://pypi.org/project/trustmcp/)
+
+### mcpscanner/cli
+
+Go, Apache 2.0, HTTP/SSE endpoint focused. Scans config files for Claude Desktop, Cursor, and other clients. Looks for auth bypasses, injection flaws, CORS misconfigurations.
+
+Best fit if your clients are Claude Desktop or Cursor and you want a Go CLI in your toolchain.
+
+Links: [GitHub](https://github.com/mcpscanner/cli)
+
+### Ramparts
+
+Rust CLI, scans servers including the GitHub Copilot MCP endpoint in its documented examples. Rust-native speed, single-binary deploy.
+
+Links: [crates.io](https://docs.rs/crate/ramparts/)
+
+### mcpsec
+
+Rust, cargo-installable, published security policy. Smaller surface, earlier-stage project.
+
+Links: [GitHub](https://github.com/augmnt/mcpsec)
+
+### mcp-audit
+
+Python, Apache 2.0, privacy-first: runs locally, collects no telemetry. Scans MCP server configurations.
+
+Links: [PyPI](https://pypi.org/project/mcp-audit-scanner/)
+
+### mcpvuln
+
+Python, MIT, source-code scanner with strongest coverage for Python MCP servers. Open about its false-positive limits, which is rare in this category.
+
+Links: [PyPI](https://pypi.org/project/mcpvuln/)
+
+### ogulcanaydogan/mcp-security-scanner
+
+Python, PyPI-published. Detects prompt injection, tool poisoning, capability escalation, rug-pull attacks. Exports JSON, HTML, or SARIF.
+
+Links: [PyPI](https://pypi.org/project/ogulcanaydogan-mcp-security-scanner/)
+
+### Snyk Studio / Snyk MCP Server
+
+Commercial, enterprise-oriented. Snyk ships an MCP server that runs its existing Code (SAST), Open Source (SCA), and IaC scans from inside an agent runtime. Not an MCP-protocol-specific scanner the way the other tools here are, but a bridge that lets agents trigger Snyk scans on the code they are about to ship. Worth naming in a roundup because teams already on Snyk will reach for it first.
+
+Links: [Snyk Studio docs](https://docs.snyk.io/)
+
+## Combined usage: a realistic stack
+
+A mature MCP security posture uses at least two layers:
+
+1. A **CI scanner** (patchbay, Cisco MCP Scanner, trustmcp) that gates merges on critical findings.
+2. A **local scanner** (Invariant Labs mcp-scan) that protects developer machines from installed-server drift.
+
+If you run MCP servers in production, add a **runtime gateway** (Docker MCP Gateway, Lasso, Pomerium) that enforces policy at call time.
+
+Scanning alone cannot stop a malicious tool result at call time. Scanners stop known patterns before deploy. Gateways stop bad behavior at runtime.
+
+## FAQ
+
+**Which MCP scanner is the most popular?**
+
+By name recognition, Invariant Labs' mcp-scan has the highest profile. By vendor weight, Cisco MCP Scanner has the largest backing company. By feature overlap with patchbay (A-F grade + SARIF), trustmcp is the closest match.
+
+**Is there a free MCP scanner?**
+
+Multiple. patchbay (MIT), Invariant Labs mcp-scan (Apache 2.0), Cisco MCP Scanner (Apache 2.0), mcpsec (Apache 2.0), mcp-audit (Apache 2.0), mcpvuln (MIT), ogulcanaydogan/mcp-security-scanner (MIT), Ramparts (MIT), trustmcp (MIT). mcpscanner/cli is Apache 2.0.
+
+**Which MCP scanner integrates with GitHub Actions?**
+
+patchbay ships a GitHub Action with SARIF output. Other scanners can be wrapped in a workflow but patchbay is the only one we found that publishes an official Action.
+
+**Which scanner catches OAuth 2.1 misconfiguration deepest?**
+
+patchbay has the most RFC-explicit OAuth coverage we are aware of as of December 2026, including RFC 9728 (PRM), RFC 7636 (PKCE), RFC 8707 (Resource Indicators), RFC 9207 (iss parameter). Other scanners check for "auth is present" but do not drill into the specific RFCs.
+
+**Which scanner has a public leaderboard?**
+
+patchbay is the only MCP scanner we found that publishes a public leaderboard of MCP servers with weekly rescans.
+
+## What we did not cover
+
+Commercial-only scanners without open-source access (Akto's MCP module, some private vendor tools). Scanners that only exist as CVE catalogs without an active scanning CLI. Tools that cover LLM safety broadly but not MCP specifically.

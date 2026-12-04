@@ -1,0 +1,114 @@
+---
+title: "patchbay vs trustmcp"
+date: "2027-01-03"
+summary: "The two open-source MCP scanners that emit A-F grades plus SARIF. Overlap on grading + CI format, differ on OAuth depth, public leaderboard, GitHub Action, and hosted continuous version."
+draft: false
+author: patchbay
+competitor:
+  name: "trustmcp"
+  url: "https://pypi.org/project/trustmcp/"
+---
+
+## TL;DR
+
+trustmcp and patchbay are the two open-source MCP security scanners we know of that emit A-F grades and SARIF output. They overlap on the grading + CI integration angle and differ on scanning depth, methodology transparency, and ecosystem tooling.
+
+trustmcp runs static + dynamic + auth checks against a running MCP server or its source code, grades it A-F, and outputs SARIF. patchbay adds OAuth 2.1 RFC-depth checks (9728 PRM, 7636 PKCE, 8707 Resource Indicators, 9207 iss), a public leaderboard that rescans every public MCP server weekly, a GitHub Action, and a hosted continuous version launching 01.01.2027.
+
+Pick trustmcp for Python-native CLI with static + dynamic + auth coverage. Pick patchbay for deeper OAuth RFC coverage, CI integration through a GitHub Action, public accountability via the leaderboard, and the hosted continuous version.
+
+| Capability | patchbay | trustmcp |
+|------------|----------|----------|
+| License | MIT | MIT |
+| Language | TypeScript / Node | Python |
+| Install | `npx @patchbay-nebius/audit-core` | `pip install trustmcp` |
+| A-F grade | Yes, canonical scoring code shared scanner + leaderboard | Yes |
+| SARIF output | Yes | Yes |
+| OAuth 2.1 RFC depth | RFC 9728, 7636, 8707, 9207 + custom header schemes | Authentication checks (depth not specified) |
+| Static checks | Pattern-based + CVE-backed catalog | Yes |
+| Dynamic probing | Scan against live endpoint | Yes, with fuzzing |
+| GitHub Action | Yes | Not documented |
+| Public leaderboard | Yes, weekly rescans | No |
+| Hosted continuous | Launching 01.01.2027 | No |
+
+## When trustmcp fits
+
+**You run a Python-native toolchain.**
+
+trustmcp installs via pip, runs in Python environments, and integrates with Python CI runners natively. If your MCP server is Python and your CI is Python, trustmcp fits without a language context switch.
+
+**You need dynamic probing with fuzzing.**
+
+trustmcp's dynamic layer includes fuzzing against the running MCP server. This catches runtime behavior that static checks miss, especially around input validation and error paths.
+
+**You scan source code as part of your audit.**
+
+trustmcp scans source code directly in addition to the running server. If you have access to the repo and want static source analysis, that is a strength.
+
+## When patchbay fits
+
+**You ship an MCP server and want CI-integrated audit through a GitHub Action.**
+
+patchbay ships an official GitHub Action out of the box. SARIF output feeds GitHub Advanced Security. Every check has an ID (AUTH-001, HEADERS-001.5, POISONING-003) so regressions trace cleanly across versions.
+
+**OAuth 2.1 configuration correctness is on your critical path.**
+
+patchbay drills into the RFCs: RFC 9728 PRM endpoint discovery, RFC 7636 PKCE challenge methods, RFC 8707 Resource Indicator binding, RFC 9207 iss parameter handling, plus custom auth-header schemes beyond Bearer. The AUTH-001 check uses a 4-signal auto-downgrade stack to separate hard auth failure from soft config drift.
+
+**You want public accountability for how MCP servers grade.**
+
+patchbay publishes a public leaderboard of every public MCP server with grades A to F, weekly rescans, and the full findings list. Scoring code is shared between scanner and leaderboard so a fresh scan matches the public grade. Server operators can embed their badge.
+
+**You want transparent methodology.**
+
+patchbay publishes a per-check FP-risk matrix and is public about measured false-positive rates. The November 2026 cold-outreach batch measured 21.6% FP, which triggered a scanner-FP-cleanup week. A follow-up measurement in December 2026 on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. Transparency on where the scanner struggles builds trust in the findings it does emit.
+
+## Where they overlap
+
+Both emit A-F grades. Both emit SARIF. Both scan MCP servers for security issues. Both are MIT-licensed and free.
+
+The overlap is strongest on the output format (SARIF + grade). The divergence is strongest on depth (patchbay deeper on OAuth RFCs) and ecosystem (patchbay has GitHub Action + leaderboard + hosted version).
+
+## Combined usage
+
+If your stack is Python and your CI is Python, trustmcp might be your primary scanner. patchbay then runs in CI via the GitHub Action as a second opinion, particularly for OAuth config correctness.
+
+Different scanners catch different issues. Pattern-based static scanners miss novel phrasing. Fuzzing-based dynamic scanners miss configuration drift. RFC-depth scanners miss runtime misbehavior. Multiple scanners in CI reduce false negatives at the cost of some triage overhead.
+
+## Honest on patchbay's limitations
+
+- patchbay does not fuzz the running MCP server today. Dynamic probing is lighter than trustmcp's.
+- patchbay does not scan source code directly; it scans endpoints and manifests.
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026. That triggered a scanner-FP-cleanup week and canonical scoring normalization across scanner and leaderboard. FPs are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Which scanner is faster to run?**
+
+Without a benchmark both can run in seconds against a single MCP server. patchbay's end-to-end audit typically completes in about 20 seconds per server. trustmcp's runtime depends on whether dynamic probing + fuzzing is on.
+
+**Can I run both in the same CI pipeline?**
+
+Yes. Each emits SARIF. Pipe both outputs into GitHub Advanced Security or your SAST aggregator.
+
+**Which scanner has a GitHub Action?**
+
+patchbay ships an official GitHub Action. trustmcp's docs do not list an official Action as of this writing; it can be wrapped in a workflow manually.
+
+**Which scanner emits A-F grades?**
+
+Both. The grade cutoffs and scoring weights differ. patchbay publishes its scoring formula in the FAQ and keeps the canonical scoring code in audit-core, used by both the scanner and the public leaderboard.
+
+**Does trustmcp have a public leaderboard?**
+
+No. patchbay is the only MCP scanner we found with a public leaderboard of MCP servers.
+
+**What is the FP rate on patchbay?**
+
+Measured 21.6% on a cold-outreach batch in November 2026. Triggered a scanner-FP-cleanup week with canonical scoring normalization, WAF-detected signal routing, SECRET-002 2-tier severity, and reachable=false short-circuit. Follow-up on 100 hosts in December 2026 measured 50.8% isolated FP suppression on AUTH checks, 94% on AUTH-005. FPs are an engineered-down problem. We publish our cleanup work.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- trustmcp on PyPI: https://pypi.org/project/trustmcp/

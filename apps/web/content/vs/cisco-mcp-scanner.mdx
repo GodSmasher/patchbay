@@ -1,0 +1,109 @@
+---
+title: "patchbay vs Cisco MCP Scanner"
+date: "2027-01-02"
+summary: "Cisco combines YARA, LLM analysis, and the AI Defense inspect API. patchbay focuses on OAuth 2.1 RFC depth, SARIF, and a public leaderboard. Open-source alternatives, different strengths."
+draft: false
+author: patchbay
+competitor:
+  name: "Cisco MCP Scanner"
+  url: "https://github.com/cisco-ai-defense/mcp-scanner"
+---
+
+## TL;DR
+
+Both patchbay and Cisco MCP Scanner are open-source scanners for Model Context Protocol servers. Cisco's tool combines three engines (YARA rules, LLM-based analysis, Cisco AI Defense inspect API) and is backed by a large security vendor. patchbay is MIT-licensed, built around OAuth 2.1 RFC depth checks, and publishes a weekly leaderboard with grades for every public MCP server.
+
+Pick Cisco if you already use Cisco AI Defense or want the vendor-weight of a large security company behind your scanner. Pick patchbay if you want deeper OAuth coverage, CI integration through a GitHub Action, or public accountability via a leaderboard.
+
+| Capability | patchbay | Cisco MCP Scanner |
+|------------|----------|-------------------|
+| License | MIT | Apache 2.0 |
+| Install | `npx @patchbay-nebius/audit-core` | pip-installable `cisco-ai-mcp-scanner` |
+| Scan engines | Pattern checks + RFC-depth OAuth validation + CVE catalog | YARA rules + LLM analysis + Cisco AI Defense inspect API |
+| OAuth 2.1 RFC depth | RFC 9728, 7636, 8707, 9207 + custom headers | Limited |
+| CI integration | GitHub Action + SARIF | CLI output |
+| Public leaderboard | Yes, weekly rescans | No |
+| Vendor backing | Independent | Cisco AI Defense |
+| Hosted continuous | Launching 01.01.2027 | No |
+
+## When Cisco MCP Scanner fits
+
+**You already run Cisco AI Defense.**
+
+Cisco MCP Scanner integrates with the Cisco AI Defense inspect API and plugs into existing Cisco threat intelligence. If your team uses Cisco's AI security stack, consistency and SOC integration argue for the native scanner.
+
+**You want LLM-based analysis of tool descriptions.**
+
+Cisco's LLM-based engine reads tool descriptions and server instructions to flag suspicious intent. This is a different approach from pattern-based scanners and can catch subtle attacks that pattern rules miss.
+
+**You want YARA rules in your MCP scanning.**
+
+YARA is the standard rule language in traditional security tooling. Cisco MCP Scanner brings that model to MCP, which is familiar for teams coming from malware or SIEM backgrounds.
+
+**You need big-vendor trust signals for procurement.**
+
+For enterprise procurement, "backed by Cisco" clears compliance questions faster than independent open-source tooling. If your security review process requires a named vendor, Cisco MCP Scanner is the faster path.
+
+## When patchbay fits
+
+**You ship an MCP server and want CI-first auditing.**
+
+patchbay ships a GitHub Action out of the box. SARIF output feeds GitHub Advanced Security and most SAST aggregation stacks. Every check has an ID (AUTH-001, HEADERS-001.5, POISONING-003) so regressions trace cleanly across versions.
+
+**OAuth 2.1 configuration correctness matters to you.**
+
+Most MCP scanners check "is auth present." patchbay drills into the RFCs: RFC 9728 PRM endpoint discovery, RFC 7636 PKCE challenge methods, RFC 8707 Resource Indicator binding, RFC 9207 iss parameter handling. The AUTH-001 check uses a 4-signal auto-downgrade stack to separate hard auth failure from soft config drift.
+
+**You want public accountability for MCP server grades.**
+
+The patchbay leaderboard rescans every public MCP server in the registry weekly and grades them A to F with the full findings list. Server operators can embed their badge. Scoring code is shared between the scanner and the leaderboard, so a fresh scan matches the public grade.
+
+**You want MIT licensing instead of Apache 2.0.**
+
+For some use cases MIT's permissiveness matters (fewer attribution requirements, cleaner embed in commercial products). Both are permissive, but MIT is lighter.
+
+## Where they overlap
+
+Both tools scan MCP servers for tool poisoning and prompt injection. Both are free and open-source. Both can run locally without sending data to the vendor. Both emit machine-readable output that can be piped into other security tooling.
+
+## Combined usage
+
+A realistic MCP security stack can use both. Run patchbay in CI to audit every merge against OAuth config and the RFC-depth check matrix. Run Cisco MCP Scanner for LLM-based inspection of tool descriptions that patchbay's pattern rules might miss.
+
+Different models catch different attacks. Pattern rules miss novel phrasing. LLM analysis has hallucination risk. Combined runs reduce false negatives from either side alone.
+
+## Honest on patchbay's limitations
+
+- patchbay does not have a YARA rule engine. If YARA rules are a hard requirement, Cisco's tool fits better.
+- patchbay does not have Cisco AI Defense's threat intelligence feed.
+- patchbay's LLM-based analysis is not core today (pattern-based checks dominate).
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026. That triggered a scanner-FP-cleanup week and canonical scoring normalization. A follow-up measurement on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. FPs are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Is patchbay really free compared to Cisco MCP Scanner?**
+
+Both are free and open-source. patchbay is MIT, Cisco MCP Scanner is Apache 2.0. The paid piece in both ecosystems is enterprise support (Cisco AI Defense for Cisco; patchbay hosted continuous version launching 01.01.2027 for patchbay).
+
+**Can I run Cisco MCP Scanner without a Cisco AI Defense account?**
+
+The Cisco AI Defense inspect API requires API access. The YARA rules and LLM engine can run standalone depending on configuration. Check the Cisco MCP Scanner repo README for current access requirements.
+
+**Which scanner catches OAuth misconfiguration more precisely?**
+
+patchbay has deeper RFC-explicit OAuth coverage as of December 2026 (RFC 9728 PRM, RFC 7636 PKCE, RFC 8707 Resource Indicators, RFC 9207 iss). Cisco's scanner checks auth presence but does not drill into the specific RFCs at the same depth.
+
+**Which scanner emits SARIF?**
+
+patchbay emits SARIF out of the box. Cisco MCP Scanner's output format is primarily JSON with CLI-friendly summaries.
+
+**Can I use both in the same CI pipeline?**
+
+Yes. Run both as separate steps in GitHub Actions or your CI runner. Each emits its own output; downstream alerting handles de-duplication.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- Cisco MCP Scanner on GitHub: https://github.com/cisco-ai-defense/mcp-scanner
+- Cisco AI Defense: https://www.cisco.com/c/en/us/products/security/ai-defense/
