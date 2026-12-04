@@ -25,7 +25,6 @@ import type { ShellExecCallSite } from '../types'
 type JsSinkKind = 'js-exec' | 'js-spawn-shell' | 'js-exec-async' | 'js-eval'
 type PySinkKind = 'py-subprocess' | 'py-asyncio-shell' | 'py-os-system' | 'py-pty-spawn'
 
-const MAX_TEMPLATE_BODY = 2000
 const MAX_SITES_PER_FILE = 200
 
 // Handler-context markers. If any match in the file, SRC-SHELL-001 may
@@ -37,9 +36,14 @@ const PY_HANDLER_RE =
   /@\s*(?:mcp|server|app)\s*\.\s*(?:tool|resource|prompt|call_tool|list_tools)|@server\.call_tool\(|\bFastMCP\s*\(|\bmcp\.server\.(?:fastmcp|lowlevel|stdio)|@mcp_server\.tool/
 
 // Build / release / install paths. A hit here downgrades critical to low
-// with verification: 'build-script', regardless of handler context.
+// with verification: 'build-script' — but ONLY when the file does not
+// register a handler. Fable review GATE-SHELL-01: `tools/` and `bin/`
+// are canonical handler locations in MCP servers (e.g.
+// `src/tools/foo.ts`), so they are NOT build paths. The rule is now
+// anchored at the repo root and restricted to directories that never
+// contain MCP handler code (scripts/, .github/workflows/, .husky/).
 const BUILD_PATH_RE =
-  /(^|[\\/])(scripts?|tools?|bin|\.github|\.husky|build|release|publish|postinstall|preinstall)([\\/]|$)|^(postinstall|preinstall|release|bump|publish)\.(?:[mc]?js|ts|py)$|^setup\.py$/i
+  /^(?:scripts?|\.github|\.husky)(?:[\\/]|$)|^(postinstall|preinstall|release|bump|publish|install)\.(?:[mc]?js|ts|py)$|^setup\.py$/i
 
 // Sanitiser call fragments. If the first-arg span contains one of these
 // *wrapping* the dynamic part, the check downgrades the site to low/info.
@@ -48,11 +52,112 @@ const SANITIZER_RE =
 
 // ---------- helpers ----------------------------------------------------------
 
-/** Replace every char inside a matched span with ' ', keeping '\n'. */
-function blank(text: string, start: number, end: number): string {
-  let out = text.slice(0, start)
-  for (let i = start; i < end; i++) out += text.charCodeAt(i) === 10 ? '\n' : ' '
-  return out + text.slice(end)
+/**
+ * Longest template-body / call-body the paren walker is willing to scan.
+ * Fable SEC-PROBE-04: without this cap, a hostile 500 KB file with
+ * `eval(` repeated takes 60 s. 2 KiB is generous for a real sink body
+ * (typical shell commands are 50-200 chars) and keeps a worst-case
+ * 500 KB file under 500 ms.
+ */
+const MAX_TEMPLATE_BODY = 2048
+
+/**
+ * Apply blank spans to `src` in one pass, producing an output of the
+ * same length. SEC-PROBE-04: the earlier `blank()` was called once per
+ * span and rebuilt the full string each time (O(N·L)), which pushed a
+ * single 500 KB file past a minute; this single-pass rebuild is O(N).
+ */
+function applyMarks(src: string, marks: Array<[number, number]>): string {
+  if (marks.length === 0) return src
+  const parts: string[] = []
+  let pos = 0
+  for (const [s, e] of marks) {
+    if (s > pos) parts.push(src.slice(pos, s))
+    const span = src.slice(Math.max(s, pos), e)
+    // Blank chars except newlines so line numbers stay stable.
+    parts.push(span.replace(/[^\n]/g, ' '))
+    pos = e
+  }
+  if (pos < src.length) parts.push(src.slice(pos))
+  return parts.join('')
+}
+
+/**
+ * True when `prev` is a position in JS source where a `/` would start a
+ * regex literal instead of division. Used by the comment stripper
+ * (TOK-SHELL-01) so one `/"/g` doesn't desynchronise the rest of the
+ * file. Heuristic: a regex follows an operator, a punctuation that
+ * opens an expression, the start of the file, or one of a short list
+ * of keywords (return, typeof, …). Division follows an identifier,
+ * closing paren/bracket, or a number.
+ */
+function regexCanStartAt(src: string, i: number): boolean {
+  // Walk backwards over whitespace.
+  let k = i - 1
+  while (k >= 0) {
+    const c = src.charCodeAt(k)
+    if (c === 32 || c === 9 || c === 10 || c === 13) { k--; continue }
+    break
+  }
+  if (k < 0) return true
+  const c = src.charCodeAt(k)
+  // Operator / punctuation that opens an expression position.
+  if (
+    c === 40 || c === 44 || c === 61 || c === 58 || c === 59 || c === 91 ||
+    c === 33 || c === 38 || c === 124 || c === 63 || c === 123 || c === 125 ||
+    c === 43 || c === 45 || c === 42 || c === 37 || c === 94 || c === 126 ||
+    c === 60 || c === 62
+  ) return true
+  // After a keyword like `return`, `typeof`, `delete`, `in`, `of`, `new`, `throw`, `yield`, `await`, `case`.
+  // Walk back to collect an identifier suffix.
+  let end = k + 1
+  let start = k
+  while (start >= 0) {
+    const cc = src.charCodeAt(start)
+    const isIdent = (cc >= 97 && cc <= 122) || (cc >= 65 && cc <= 90) || (cc >= 48 && cc <= 57) || cc === 95 || cc === 36
+    if (!isIdent) break
+    start--
+  }
+  if (end - (start + 1) > 0) {
+    const word = src.slice(start + 1, end)
+    if (
+      word === 'return' || word === 'typeof' || word === 'delete' ||
+      word === 'in' || word === 'of' || word === 'new' || word === 'throw' ||
+      word === 'yield' || word === 'await' || word === 'case' || word === 'do' ||
+      word === 'else' || word === 'void' || word === 'instanceof'
+    ) return true
+  }
+  return false
+}
+
+/**
+ * Walk past a JS regex literal starting at `/` position `i`. Returns the
+ * index of the character after the trailing `/` (and its flags), or `i`
+ * on failure (treat as division).
+ */
+function skipRegex(src: string, i: number): number {
+  const n = src.length
+  let j = i + 1
+  let inClass = false
+  while (j < n) {
+    const c = src.charCodeAt(j)
+    if (c === 92 /* \\ */) { j += 2; continue }
+    if (c === 10) return i // unterminated regex on a line → treat as division
+    if (c === 91 /* [ */) { inClass = true; j++; continue }
+    if (c === 93 /* ] */) { inClass = false; j++; continue }
+    if (c === 47 /* / */ && !inClass) {
+      j++
+      // Consume flags (a-zA-Z0-9).
+      while (j < n) {
+        const cc = src.charCodeAt(j)
+        if ((cc >= 97 && cc <= 122) || (cc >= 65 && cc <= 90) || (cc >= 48 && cc <= 57)) { j++; continue }
+        break
+      }
+      return j
+    }
+    j++
+  }
+  return i
 }
 
 /**
@@ -61,7 +166,6 @@ function blank(text: string, start: number, end: number): string {
  * import detector) can still read them.
  */
 export function stripJsCommentsOnly(src: string): string {
-  let out = src
   const n = src.length
   const marks: Array<[number, number]> = []
   let i = 0
@@ -83,6 +187,12 @@ export function stripJsCommentsOnly(src: string): string {
         marks.push([i, end])
         i = end
         continue
+      }
+      // TOK-SHELL-01: possible regex literal. Skip over its body so a
+      // quote char inside it doesn't open a string scan.
+      if (regexCanStartAt(src, i)) {
+        const after = skipRegex(src, i)
+        if (after > i) { i = after; continue }
       }
     }
     if (ch === 34 || ch === 39 || ch === 96) {
@@ -110,8 +220,7 @@ export function stripJsCommentsOnly(src: string): string {
     }
     i++
   }
-  for (const [s, e] of marks) out = blank(out, s, e)
-  return out
+  return applyMarks(src, marks)
 }
 
 /**
@@ -124,7 +233,6 @@ export function stripJsCommentsOnly(src: string): string {
  * We preserve newlines so line numbers stay stable.
  */
 export function stripJsComments(src: string): string {
-  let out = src
   const n = src.length
   const marks: Array<[number, number]> = []
   let i = 0
@@ -146,6 +254,20 @@ export function stripJsComments(src: string): string {
         marks.push([i, end])
         i = end
         continue
+      }
+      // TOK-SHELL-01: at a `/`, look back one significant char. In
+      // expression position it's a regex literal; skip its body so
+      // quotes inside it don't open a string scan.
+      if (regexCanStartAt(src, i)) {
+        const after = skipRegex(src, i)
+        if (after > i) {
+          // Blank the regex body (keep the delimiters live) so a sink
+          // name inside it doesn't match later. We blank [i+1, after)
+          // which includes the body + trailing / + flags.
+          marks.push([i, after])
+          i = after
+          continue
+        }
       }
     }
     if (ch === 34 /* " */ || ch === 39 /* ' */ || ch === 96 /* ` */) {
@@ -189,8 +311,7 @@ export function stripJsComments(src: string): string {
     }
     i++
   }
-  for (const [s, e] of marks) out = blank(out, s, e)
-  return out
+  return applyMarks(src, marks)
 }
 
 /**
@@ -201,7 +322,6 @@ export function stripJsComments(src: string): string {
  * exists we lose the signal only on that one sub-shape.
  */
 export function stripPyComments(src: string): string {
-  let out = src
   const n = src.length
   const marks: Array<[number, number]> = []
   let i = 0
@@ -246,15 +366,16 @@ export function stripPyComments(src: string): string {
     }
     i++
   }
-  for (const [s, e] of marks) out = blank(out, s, e)
-  return out
+  return applyMarks(src, marks)
 }
 
-/** Find balanced closing paren for the opening paren at `openIdx`. */
+/** Find balanced closing paren for the opening paren at `openIdx`.
+ * SEC-PROBE-04: capped at MAX_TEMPLATE_BODY past the open so a bad file
+ * with an unclosed `(` can't make this scan to end-of-file. */
 function findCloseParen(text: string, openIdx: number): number {
   let depth = 1
   let i = openIdx + 1
-  const n = text.length
+  const n = Math.min(text.length, openIdx + MAX_TEMPLATE_BODY)
   while (i < n && depth > 0) {
     const ch = text.charCodeAt(i)
     // Skip strings so a `)` inside a literal does not close the call.
@@ -338,41 +459,82 @@ function splitArgs(text: string, startAfterOpen: number, closeIdx: number): Arra
 /** True if `arg` is a plain non-f, non-template string literal with no interpolation. */
 export function isLiteralString(arg: string): 'literal' | 'dynamic' {
   const s = arg.trim()
-  // Template literal: `...` — literal only if no ${ inside
-  if (s.startsWith('`') && s.endsWith('`') && s.length >= 2) {
-    const body = s.slice(1, -1)
+  // Template literal: `...` — literal only if the closing backtick is
+  // the very last character and no ${ is in the body.
+  if (s.startsWith('`')) {
+    const close = findMatchingClose(s, 0, 96)
+    if (close !== s.length - 1) return 'dynamic'
+    const body = s.slice(1, close)
     return body.includes('${') ? 'dynamic' : 'literal'
   }
-  // Single or double quoted
-  for (const q of ['"', "'"] as const) {
-    if (s.startsWith(q) && s.endsWith(q) && s.length >= 2) {
-      // Literal unless there's a `+` outside the quotes meaning string
-      // concatenation beyond this one literal. splitArgs gave us one arg,
-      // but a concatenation would be `'a' + x` which we treat as dynamic.
-      // Here s is the whole arg; concat-with-other happens outside this.
-      return 'literal'
-    }
+  // Single or double quoted — FN-SHELL-05: a concatenation like
+  // `'a ' + x + ' b'` also starts and ends with `'`, but the matching
+  // close quote is NOT the last character. Walk from the opening quote
+  // to its match and only accept when that match is the last char of
+  // the trimmed arg.
+  const first = s.charCodeAt(0)
+  if (first === 34 /* " */ || first === 39 /* ' */) {
+    const close = findMatchingClose(s, 0, first)
+    if (close !== s.length - 1) return 'dynamic'
+    return 'literal'
   }
   // Python f-string: f"..." / f'...' / rf"..." / F"..."
-  if (/^[rbuRBU]{0,2}[fF][rbuRBU]{0,2}\s*['"]/.test(s)) {
-    const quote = s.match(/['"]/)![0]
-    const body = s.slice(s.indexOf(quote) + 1, s.lastIndexOf(quote))
-    return body.includes('{') && !body.replace(/\{\{/g, '').replace(/\}\}/g, '').match(/^[^{]*$/)
-      ? 'dynamic'
-      : 'literal'
+  const fmatch = s.match(/^([rbuRBU]{0,2}[fF][rbuRBU]{0,2})\s*(['"])/)
+  if (fmatch) {
+    const quoteIdx = s.indexOf(fmatch[2]!)
+    const quoteCode = fmatch[2]!.charCodeAt(0)
+    const close = findMatchingClose(s, quoteIdx, quoteCode)
+    if (close !== s.length - 1) return 'dynamic'
+    const body = s.slice(quoteIdx + 1, close)
+    // Strip escaped `{{` / `}}` and look for a real `{name}` interpolation.
+    const stripped = body.replace(/\{\{/g, '').replace(/\}\}/g, '')
+    return /\{[A-Za-z_]/.test(stripped) ? 'dynamic' : 'literal'
   }
-  // Python / JS plain Unicode / raw string → literal if quoted
-  if (/^[rbuRBU]{1,2}\s*['"]/.test(s)) return 'literal'
-  // String concat: any `+` outside quotes
-  if (/^(['"].*['"]\s*\+\s*)|(\s*\+\s*['"].*['"]\s*$)/.test(s)) return 'dynamic'
-  // Python % formatting or .format
-  if (/%\s*[a-zA-Z_]/.test(s) || /\.format\s*\(/.test(s)) return 'dynamic'
+  // Python / JS plain Unicode / raw string → literal if quoted AND close is last char.
+  const rmatch = s.match(/^([rbuRBU]{1,2})\s*(['"])/)
+  if (rmatch) {
+    const quoteIdx = s.indexOf(rmatch[2]!)
+    const quoteCode = rmatch[2]!.charCodeAt(0)
+    const close = findMatchingClose(s, quoteIdx, quoteCode)
+    if (close !== s.length - 1) return 'dynamic'
+    return 'literal'
+  }
   // argv list `[…]` — literal if every element is a literal; otherwise dynamic
   if (s.startsWith('[') && s.endsWith(']')) {
     return s.includes('${') || /\{[a-zA-Z_]/.test(s) || /\+/.test(s) ? 'dynamic' : 'literal'
   }
-  // Anything else (variable, function call, member access) → dynamic
+  // Anything else (variable, function call, member access, concat starting
+  // with an identifier) → dynamic
   return 'dynamic'
+}
+
+/**
+ * Walk from an opening quote at `from` (char code `quote`: 34, 39 or 96)
+ * to its matching close, respecting `\` escapes and (for backtick)
+ * `${…}` interpolation holes. Returns the index of the close quote, or
+ * -1 if unterminated.
+ */
+function findMatchingClose(s: string, from: number, quote: number): number {
+  const n = s.length
+  let i = from + 1
+  while (i < n) {
+    const c = s.charCodeAt(i)
+    if (c === 92 /* \\ */) { i += 2; continue }
+    if (quote === 96 && c === 36 && s.charCodeAt(i + 1) === 123) {
+      let depth = 1
+      i += 2
+      while (i < n && depth > 0) {
+        const cc = s.charCodeAt(i)
+        if (cc === 123) depth++
+        else if (cc === 125) depth--
+        i++
+      }
+      continue
+    }
+    if (c === quote) return i
+    i++
+  }
+  return -1
 }
 
 /**
@@ -409,8 +571,10 @@ function snippetAtLine(text: string, line: number): string {
 }
 
 function areaFor(relPath: string, hasHandler: boolean): ShellExecCallSite['area'] {
-  if (BUILD_PATH_RE.test(relPath)) return 'build'
+  // GATE-SHELL-01: handler context wins over build-path. A file that
+  // registers an MCP tool is a handler, whatever the directory name.
   if (hasHandler) return 'handler'
+  if (BUILD_PATH_RE.test(relPath)) return 'build'
   return 'other'
 }
 

@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, lstatSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { parse as parseToml } from 'smol-toml'
 import type { DependencyManifest } from '../types'
@@ -265,14 +265,24 @@ export function parseNpmLock(text: string): Record<string, string> | null {
   return out
 }
 
-/** pnpm-lock.yaml — read via YAML-ish line scan. */
+/**
+ * pnpm-lock.yaml — read via YAML-ish line scan.
+ *
+ * DEP-LOCK-01 (round 2): pnpm v6 writes the leading `/` form
+ *   /@modelcontextprotocol/sdk/1.32.0:
+ * pnpm v7-v8 drops the leading `/`:
+ *   /@modelcontextprotocol/sdk@1.32.0:
+ * pnpm v9 wraps scoped keys in single quotes, with no leading `/`:
+ *   '@modelcontextprotocol/sdk@1.17.1':
+ *     resolution: ...
+ * All three must work for `packages:` entries; the regex now allows
+ * an optional opening quote and an optional leading slash, and permits
+ * `/` or `@` as the version delimiter.
+ */
 export function parsePnpmLock(text: string): Record<string, string> | null {
   const out: Record<string, string> = {}
-  // packages:
-  //   /@modelcontextprotocol/sdk@1.32.0:
-  //     resolution: ...
-  // or newer flat key
-  const re = /^ {2}\/?(@?[A-Za-z0-9._\-/]+)@([\d][\w.\-+]*)(?:\([^)]*\))?:/gm
+  // ^<indent><optional quote><optional slash><name>(@|/)<version><optional (peer-deps)>:$
+  const re = /^ {2,}'?\/?(@?[A-Za-z0-9._\-/]+)[@/]([\d][\w.\-+]*)(?:\([^)]*\))?'?:\s*$/gm
   let m: RegExpExecArray | null
   while ((m = re.exec(text)) !== null) {
     const name = m[1]!
@@ -282,17 +292,76 @@ export function parsePnpmLock(text: string): Record<string, string> | null {
   return Object.keys(out).length > 0 ? out : null
 }
 
-/** yarn.lock parser. */
+/**
+ * yarn.lock parser. Handles classic yarn (`version "1.0.0"`) and
+ * yarn berry (`version: 1.0.0` — colon syntax, unquoted value).
+ * DEP-LOCK-01 (round 2): berry was silently dropped.
+ */
 export function parseYarnLock(text: string): Record<string, string> | null {
   const out: Record<string, string> = {}
   const blocks = text.split(/\n(?=[^\s])/)
   for (const b of blocks) {
     // Header like: "@modelcontextprotocol/sdk@^1.25.2":
+    //   or berry alias list: "@scope/pkg@npm:^1.0.0, @scope/pkg@npm:^2.0.0":
     const h = b.match(/^"?(@?[^"\n@]+)@[^:]+":/) || b.match(/^(@?[^\n@]+)@[^:]+:/)
     if (!h) continue
     const name = h[1]!.trim()
-    const v = b.match(/\n\s+version\s+"([^"]+)"/)
-    if (v && !(name in out)) out[name] = v[1]!
+    // classic yarn: version "1.0.0"
+    const vClassic = b.match(/\n\s+version\s+"([^"]+)"/)
+    // yarn berry: version: 1.0.0
+    const vBerry = b.match(/\n\s+version:\s+([^\s"]+)/)
+    const v = vClassic?.[1] ?? vBerry?.[1]
+    if (v && !(name in out)) out[name] = v
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
+/**
+ * bun.lock parser. Bun writes JSONC (JSON with comments) in v1+.
+ * We strip `//` and `/* ... *\/` comments, then parse as JSON, then
+ * extract version strings from the `packages` object (each value is
+ * either a string "name@version..." or an object with `.version`).
+ */
+export function parseBunLock(text: string): Record<string, string> | null {
+  // Strip line comments outside strings, and block comments.
+  const stripped = text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split('\n')
+    .map((line) => {
+      // Rough: strip `// ...` only when the `//` isn't inside a string.
+      // The `packages` entries are name strings that never contain `//`.
+      const idx = line.indexOf('//')
+      if (idx < 0) return line
+      // Check whether we're inside a string — count unescaped quotes.
+      let inStr = false
+      for (let k = 0; k < idx; k++) {
+        const c = line.charCodeAt(k)
+        if (c === 92) { k++; continue }
+        if (c === 34) inStr = !inStr
+      }
+      return inStr ? line : line.slice(0, idx)
+    })
+    .join('\n')
+  let parsed: unknown
+  try { parsed = JSON.parse(stripped) } catch { return null }
+  if (!parsed || typeof parsed !== 'object') return null
+  const root = parsed as Record<string, unknown>
+  const packages = root.packages as Record<string, unknown> | undefined
+  if (!packages) return null
+  const out: Record<string, string> = {}
+  for (const [key, val] of Object.entries(packages)) {
+    // key is `"<name>"`, value is typically an array
+    // [`"<name>@<version>"`, ...] in bun's lock, but may also be an
+    // object with `.version`.
+    let ver: string | null = null
+    if (Array.isArray(val) && typeof val[0] === 'string') {
+      const atIdx = (val[0] as string).lastIndexOf('@')
+      if (atIdx > 0) ver = (val[0] as string).slice(atIdx + 1)
+    } else if (val && typeof val === 'object') {
+      const o = val as Record<string, unknown>
+      if (typeof o.version === 'string') ver = o.version
+    }
+    if (ver && !(key in out)) out[key] = ver
   }
   return Object.keys(out).length > 0 ? out : null
 }
@@ -343,10 +412,24 @@ export function parsePoetryLock(text: string): Record<string, string> | null {
   return Object.keys(out).length > 0 ? out : null
 }
 
+/** Max lockfile size we are willing to read: 10 MiB. Fable SEC-PROBE-03. */
+const MAX_LOCKFILE_BYTES = 10 * 1024 * 1024
+
 /**
  * Given a manifest file at `manifestPath`, locate the lockfile that
  * resolves it and return its resolved-version map. Tries the manifest's
  * own directory, then each parent up to `root`.
+ *
+ * SEC-PROBE-03: this function used to open candidate paths with
+ * `existsSync` + `readFileSync`, which followed symlinks: a repo
+ * containing `package-lock.json -> /dev/zero` could kill the Node
+ * process (`std::bad_alloc`, exit 134). It also walked one directory
+ * ABOVE `root`, so a stray `~/package-lock.json` could be picked up
+ * for a scanned subdirectory. The lookup now:
+ *   - uses `lstatSync` and refuses symlinks (regular files only);
+ *   - caps size at MAX_LOCKFILE_BYTES;
+ *   - stops at `root` (never one above);
+ *   - never leaves the walk's realpath boundary.
  */
 export function resolveLockfileFor(manifestKind: DependencyManifest['kind'], manifestAbsPath: string, root: string): Record<string, string> | null {
   const candidates: Array<{ name: string; reader: (text: string) => Record<string, string> | null }> =
@@ -355,7 +438,7 @@ export function resolveLockfileFor(manifestKind: DependencyManifest['kind'], man
           { name: 'package-lock.json', reader: parseNpmLock },
           { name: 'pnpm-lock.yaml', reader: parsePnpmLock },
           { name: 'yarn.lock', reader: parseYarnLock },
-          { name: 'bun.lock', reader: parseNpmLock },
+          { name: 'bun.lock', reader: parseBunLock },
           { name: 'bun.lockb', reader: () => null }, // binary, skip
         ]
       : [
@@ -365,25 +448,57 @@ export function resolveLockfileFor(manifestKind: DependencyManifest['kind'], man
         ]
   let dir = dirname(manifestAbsPath)
   const rootAbs = root
-  while (true) {
+  // Walk upward from the manifest's directory, stopping at `root`.
+  // Loop guard: at most a couple of dozen hops (defensive — path
+  // segments are bounded by the filesystem).
+  for (let i = 0; i < 64; i++) {
     for (const { name, reader } of candidates) {
       const p = join(dir, name)
-      if (existsSync(p)) {
-        try {
-          const text = readFileSync(p, 'utf8')
-          const map = reader(text)
-          if (map) return map
-        } catch {
-          // fall through
-        }
+      const text = safeReadRegularFile(p)
+      if (text === null) continue
+      try {
+        const map = reader(text)
+        if (map) return map
+      } catch {
+        // fall through to next candidate
       }
     }
+    // Stop at root — never walk ABOVE it.
+    if (dir === rootAbs || !insideRoot(dir, rootAbs)) break
     const parent = dirname(dir)
     if (parent === dir) break
-    if (!insideRoot(dir, rootAbs)) break
     dir = parent
   }
   return null
+}
+
+/**
+ * Read a file at `p` only if it is a regular file (not a symlink, not a
+ * device, not a FIFO), smaller than MAX_LOCKFILE_BYTES. Returns the file
+ * contents as UTF-8 (BOM stripped) or `null` on any failure.
+ */
+function safeReadRegularFile(p: string): string | null {
+  let st
+  try { st = lstatSync(p) } catch { return null }
+  // SEC-PROBE-03: refuse symlinks entirely for lockfile lookup.
+  if (st.isSymbolicLink()) return null
+  if (!st.isFile()) return null
+  // Some kernels report size 0 for /proc/* files; stat the resolved
+  // path to be sure we have a real on-disk file.
+  try {
+    const real = statSync(p)
+    if (!real.isFile()) return null
+    if (real.size > MAX_LOCKFILE_BYTES) return null
+  } catch {
+    return null
+  }
+  if (st.size > MAX_LOCKFILE_BYTES) return null
+  let buf: Buffer
+  try { buf = readFileSync(p) } catch { return null }
+  if (buf.length > MAX_LOCKFILE_BYTES) return null
+  let text = buf.toString('utf8')
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
+  return text
 }
 
 function insideRoot(path: string, root: string): boolean {

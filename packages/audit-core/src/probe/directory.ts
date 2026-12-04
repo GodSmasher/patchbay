@@ -36,16 +36,32 @@ const MANIFEST_FILENAME_RE =
   /^(package\.json|pyproject\.toml|requirements(?:[._\-]?[A-Za-z0-9._-]+)?\.(?:txt|in)|constraints\.txt|setup\.cfg|Pipfile|poetry\.lock|uv\.lock|pdm\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock)$/i
 
 /**
- * Directories to skip. Widened substantially vs v0.14 so a local `venv/`
- * or `vendor/` cannot contribute third-party source to the SHELL / DEP
- * findings. Fable review PROBE-WALK-01 flagged these gaps.
+ * Directories to skip at ANY depth. These are names that only ever appear
+ * as directories, and only ever hold machine-generated, vendored, or tool
+ * cache output. Fable review REG-WALK-01: this set USED to also contain
+ * `.env`, `env`, `lib`, `out`, `target`, `vendor`, and the check ran
+ * against every entry (files included), so a file named `.env` was
+ * silently skipped (and SECRET-001 never saw tokens inside it). The set
+ * is now applied only to directories, and names that commonly appear
+ * as legitimate source directories at non-root depth live in
+ * `IGNORE_DIR_TOPLEVEL`.
  */
 const IGNORE_DIR = new Set([
-  'node_modules', '.git', 'dist', 'build', '.next', '.turbo', 'coverage',
-  '.venv', 'venv', 'env', '.env', '__pycache__', '.pytest_cache', '.mypy_cache',
-  '.tox', '.nox', 'site-packages', 'vendor', 'out', 'lib',
-  '.output', '.vercel', '.svelte-kit', '.yarn', 'target',
+  'node_modules', '.git', 'dist', '.next', '.turbo', 'coverage',
+  '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache',
+  '.tox', '.nox', 'site-packages',
+  '.output', '.vercel', '.svelte-kit', '.yarn',
   '.husky', '.idea', '.vscode', '.cache', '.parcel-cache',
+])
+
+/**
+ * Names skipped ONLY at the repo root — compiled output or vendored
+ * dependencies live there under these names, but at non-root depth they
+ * are routinely legitimate source directories (`src/lib`, `src/env`,
+ * `packages/foo/build`, etc.).
+ */
+const IGNORE_DIR_TOPLEVEL = new Set([
+  'lib', 'out', 'target', 'vendor', 'build',
 ])
 
 /**
@@ -102,13 +118,12 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
   let skippedLarge = 0
   const visitedReal = new Set<string>()
 
-  const walk = (dir: string) => {
+  const walk = (dir: string, depth: number) => {
     if (count >= maxFiles) { truncated = true; return }
     let entries: string[]
     try { entries = readdirSync(dir) } catch { return }
     for (const name of entries) {
       if (count >= maxFiles) { truncated = true; return }
-      if (IGNORE_DIR.has(name)) continue
       const p = join(dir, name)
       let st
       try { st = lstatSync(p) } catch { continue }
@@ -123,9 +138,10 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
           // use realpath's stats for size / type
           const realSt = lstatSync(real)
           if (realSt.isDirectory()) {
+            if (shouldIgnoreDir(name, depth)) continue
             if (visitedReal.has(real)) continue
             visitedReal.add(real)
-            walk(real)
+            walk(real, depth + 1)
             continue
           }
           if (!realSt.isFile()) continue
@@ -136,17 +152,26 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
         } catch { continue }
       }
       if (st.isDirectory()) {
+        // REG-WALK-01: ignore-list is now applied ONLY to directories,
+        // and only to names that make sense at this depth.
+        if (shouldIgnoreDir(name, depth)) continue
         const realDir = tryRealpath(p)
         if (realDir) {
           if (visitedReal.has(realDir)) continue
           visitedReal.add(realDir)
         }
-        walk(p)
+        walk(p, depth + 1)
         continue
       }
       if (!st.isFile()) continue
       handleFile(p, p, name, st.size)
     }
+  }
+
+  const shouldIgnoreDir = (name: string, depth: number): boolean => {
+    if (IGNORE_DIR.has(name)) return true
+    if (depth === 0 && IGNORE_DIR_TOPLEVEL.has(name)) return true
+    return false
   }
 
   const handleFile = (readPath: string, logicalPath: string, name: string, size: number) => {
@@ -227,7 +252,7 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
     }
   }
 
-  walk(rootAbs)
+  walk(rootAbs, 0)
   probe.envVarsUsed = [...envSet].sort()
   probe.secretEnvVarsUsed = probe.envVarsUsed.filter((v) => /KEY|TOKEN|SECRET|PASSWORD|PASS\b/.test(v))
   if (shellHits.length > 0) probe.shellExecCallSites = shellHits
