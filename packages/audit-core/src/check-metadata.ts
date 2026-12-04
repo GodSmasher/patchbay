@@ -308,6 +308,20 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     remediation: 'Strip identity-asserting headers at ingress, or explicitly ignore them in the auth layer. Identity MUST come from a verified bearer, mTLS cert, or an upstream proxy credential the client cannot influence. If a trusted proxy legitimately injects such headers, pin that proxy by IP and strip the headers on every other path.',
   },
 
+  // ===== SRC (hosted repo-scan) =====
+  'SRC-SHELL-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'Open the file at the line reported. Confirm that the first argument to the shell-executing call (`child_process.exec`, `spawn` with `{shell: true}`, `subprocess.run(…, shell=True)`, `os.system`) is built from a template literal / f-string interpolation or a string concatenation. Confirm that the interpolated identifier is reachable from an MCP tool handler (`tools/call` params).',
+    remediation: 'Switch to `execFile` / `spawn` with an argv array (Node) or `subprocess.run([...], shell=False)` (Python). If a shell is unavoidable for pipes or redirection, escape every interpolated value with `shell-quote` (Node) or `shlex.quote` (Python) and validate inputs against a strict allow-list first.',
+  },
+  'SRC-DEP-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'Open the manifest file at the reported path (`package.json`, `pyproject.toml`, `requirements*.txt`). Confirm that the declared version range for the named MCP SDK dependency could resolve to a version inside the CVE\'s vulnerable range. `npm view <pkg> versions` or `pip index versions <pkg>` shows the resolvable set.',
+    remediation: 'Pin the dependency to a version at or above the patched release named in the finding, lockfile included. For long-lived deployments, add a CI check that rejects a resolved version inside the vulnerable range on every dependency update.',
+  },
+
   // ===== META =====
   'PROBE-001': {
     verification: 'potential-fp',

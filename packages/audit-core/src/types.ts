@@ -387,6 +387,50 @@ export interface DirectoryProbe {
   secretEnvVarsUsed: string[]
   hasRefreshTokenPath: boolean
   scopeManifest?: Record<string, string[]>
+  shellExecCallSites?: ShellExecCallSite[]
+  dependencyManifests?: DependencyManifest[]
+}
+
+/**
+ * A single call site in the scanned repository where an MCP tool handler
+ * passes argument-derived data into a shell or subprocess. Powers
+ * SRC-SHELL-001. The probe is conservative: it captures the line and a
+ * short snippet; the check decides the severity based on whether the
+ * concatenated expression touches a function parameter or request body
+ * shape that an MCP tool caller controls.
+ *
+ *   kind:
+ *     js-exec        child_process.exec / execSync with concat/template arg
+ *     js-spawn-shell spawn/spawnSync with { shell: true } and concat args
+ *     py-subprocess  subprocess.run / .call / .Popen with shell=True
+ *     py-os-system   os.system( with any dynamic input
+ *
+ * `taintSource` names the local identifier the shell string was built
+ * from (e.g. `args`, `req.params`, `input`). The check uses this to
+ * downgrade matches on literal commands with no dynamic input.
+ */
+export interface ShellExecCallSite {
+  path: string
+  line: number
+  kind: 'js-exec' | 'js-spawn-shell' | 'py-subprocess' | 'py-os-system'
+  snippet: string
+  taintSource?: string
+}
+
+/**
+ * A parsed dependency manifest in the scanned repository. Powers
+ * SRC-DEP-001 (cross-reference against audit-core's known-vulnerable
+ * MCP SDK + supporting-library CVE table).
+ *
+ *   kind:
+ *     npm        package.json (dependencies + devDependencies + peer)
+ *     python-req requirements.txt / requirements-*.txt
+ *     python-toml pyproject.toml ([project.dependencies] + [tool.poetry.dependencies])
+ */
+export interface DependencyManifest {
+  path: string
+  kind: 'npm' | 'python-req' | 'python-toml'
+  deps: Array<{ name: string; versionSpec: string }>
 }
 
 export interface TargetSnapshot {
