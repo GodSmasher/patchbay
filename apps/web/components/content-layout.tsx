@@ -115,7 +115,7 @@ export function ContentLayout({ entry, children }: { entry: ContentEntry; childr
           </p>
         </header>
 
-        <div className="prose prose-neutral max-w-none text-ink">
+        <div className="max-w-none text-ink">
           {children}
         </div>
       </article>
