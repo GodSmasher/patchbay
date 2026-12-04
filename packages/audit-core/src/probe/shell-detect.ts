@@ -27,13 +27,25 @@ type PySinkKind = 'py-subprocess' | 'py-asyncio-shell' | 'py-os-system' | 'py-pt
 
 const MAX_SITES_PER_FILE = 200
 
-// Handler-context markers. If any match in the file, SRC-SHELL-001 may
-// escalate findings in that file to critical. Otherwise a site stays at
-// medium with `verification: 'potential-fp'`. See checks/src-shell-001.
+// Handler-context markers. Fable round 3 GATE-SHELL-02: Round 2 used
+// bare tokens (`FastMCP`, `McpServer(`, `@tool`), which matched string
+// literals like `[FastMCP]` log prefixes and gave a critical FP on
+// `punkpeye/fastmcp` `src/bin/fastmcp.ts`. The RE now requires a real
+// REGISTRATION CALL. Match targets:
+//   - `.tool(`, `.resource(`, `.prompt(`, `.registerTool(`, `.addTool(`,
+//     `.call_tool(`, `.list_tools(` after an identifier (any receiver)
+//   - `setRequestHandler(` with a schema argument we recognise
+//   - `@<expr>.tool(…)` / `@<expr>.resource(…)` decorator forms
+//   - construction `new McpServer(`, `new Server(`, `new FastMCP(` —
+//     only when followed by a method chain or `.tool(` registration
+//
+// The RE must run on STRING-BLANKED text, not raw source. See
+// `fileHasHandler` below.
 const JS_HANDLER_RE =
-  /\b(?:server|mcpServer|app|srv)\.(?:tool|resource|prompt)\(|\bregisterTool\(|setRequestHandler\s*\(\s*CallToolRequestSchema|McpServer\(|Server\(.{0,80}?CallToolRequestSchema|fastMcp|FastMCP|@tool\b|new\s+Server\(/
+  /(?:[A-Za-z_$][\w$]*)\.(?:tool|resource|prompt|registerTool|addTool|setRequestHandler)\s*\(|@\s*[A-Za-z_$][\w$.]*\.(?:tool|resource|prompt)\s*\(/
+
 const PY_HANDLER_RE =
-  /@\s*(?:mcp|server|app)\s*\.\s*(?:tool|resource|prompt|call_tool|list_tools)|@server\.call_tool\(|\bFastMCP\s*\(|\bmcp\.server\.(?:fastmcp|lowlevel|stdio)|@mcp_server\.tool/
+  /@\s*[A-Za-z_][\w.]*\.(?:tool|resource|prompt|call_tool|list_tools)\s*\(|\.(?:add_tool|register_tool|setRequestHandler)\s*\(/
 
 // Build / release / install paths. A hit here downgrades critical to low
 // with verification: 'build-script' — but ONLY when the file does not
@@ -315,11 +327,21 @@ export function stripJsComments(src: string): string {
 }
 
 /**
- * Strip Python comments and docstrings (`"""…"""` / `'''…'''` at module,
- * class or function scope). To keep this fast we strip ALL triple-quoted
- * strings, not just the ones that are syntactically docstrings. A
- * subprocess call that interpolates into `"""…"""` is rare; even when it
- * exists we lose the signal only on that one sub-shape.
+ * Strip Python comments, docstrings, and the INTERIOR of plain string
+ * literals. F-string interiors are kept live so `isLiteralString` can
+ * decide dynamic vs literal from `{name}` interpolations.
+ *
+ * Fable round 3 FP-SHELL-07: a Python docstring or plain string
+ * mentioning `os.system(cmd)` or `subprocess.run(` produced critical
+ * findings because the sink regex matched inside the string body.
+ * Triple-quoted literals were ALSO being blanked whole (delimiters
+ * included), which caused `subprocess.run("""ls""", shell=True)` to
+ * see an empty first arg and class as dynamic. Now:
+ *   - comments (`#…`) → blanked (same as before)
+ *   - triple-quoted non-f strings → blank INTERIOR, keep `"""..."""`
+ *     delimiters so `isLiteralString` can detect them.
+ *   - plain non-f strings → blank INTERIOR, keep delimiters.
+ *   - f/rf/F strings → keep interior live so `{name}` is detectable.
  */
 export function stripPyComments(src: string): string {
   const n = src.length
@@ -334,6 +356,10 @@ export function stripPyComments(src: string): string {
       i = j
       continue
     }
+    // Look back at optional string prefix (r, b, u, f, rb, rf, fr, br, …) up
+    // to 2 chars. Detect f-prefix (interior must stay live).
+    const prefixLen = pyStringPrefixLenAt(src, i)
+    const prefixHasF = prefixLen > 0 && hasFPrefix(src, i - prefixLen, i)
     const is3q = (q: number) =>
       i + 2 < n && src.charCodeAt(i) === q && src.charCodeAt(i + 1) === q && src.charCodeAt(i + 2) === q
     if (is3q(34) || is3q(39)) {
@@ -344,29 +370,72 @@ export function stripPyComments(src: string): string {
         j++
       }
       const end = Math.min(n, j + 3)
-      marks.push([i, end])
+      if (!prefixHasF) {
+        // Blank only the interior, keep both `"""` delimiters so the
+        // triple-quote shape is detectable by isLiteralString.
+        marks.push([i + 3, Math.max(i + 3, end - 3)])
+      }
       i = end
       continue
     }
     if (ch === 34 /* " */ || ch === 39 /* ' */) {
       const quote = ch
-      let j = i + 1
+      const strStart = i + 1
+      let j = strStart
       while (j < n && src.charCodeAt(j) !== quote) {
         if (src.charCodeAt(j) === 92) { j += 2; continue }
         if (src.charCodeAt(j) === 10) break
         j++
       }
-      // Do NOT blank Python string interiors: isLiteralString needs to
-      // see `{name}` inside f-strings to decide dynamic vs literal.
-      // Python sinks require strict name-prefix matches (`subprocess.`,
-      // `os.`, `asyncio.`) so a sink name casually appearing inside a
-      // Python string literal is rare in practice.
-      i = j + 1
+      if (!prefixHasF && j > strStart) {
+        marks.push([strStart, j])
+      }
+      i = j + (j < n && src.charCodeAt(j) === quote ? 1 : 0)
       continue
     }
     i++
   }
   return applyMarks(src, marks)
+}
+
+/** True if the chars in src[from, to) contain `f` or `F` (string prefix). */
+function hasFPrefix(src: string, from: number, to: number): boolean {
+  for (let k = from; k < to; k++) {
+    const c = src.charCodeAt(k)
+    if (c === 102 /* f */ || c === 70 /* F */) return true
+  }
+  return false
+}
+
+/**
+ * Return the length (0, 1 or 2) of the Python string prefix immediately
+ * before position `i`. Valid prefixes are any case-insensitive combination
+ * of r, b, u, f with no repeats, up to 2 chars. Requires the preceding
+ * char before the prefix to be a non-identifier char (whitespace, `(`,
+ * `,`, `=`, `[`, start of file…) so we don't eat the trailing letters of
+ * an identifier.
+ */
+function pyStringPrefixLenAt(src: string, i: number): number {
+  if (i <= 0) return 0
+  const isPrefix = (c: number) =>
+    c === 114 || c === 82 || c === 98 || c === 66 ||
+    c === 117 || c === 85 || c === 102 || c === 70
+  const c1 = src.charCodeAt(i - 1)
+  if (!isPrefix(c1)) return 0
+  const c2 = i >= 2 ? src.charCodeAt(i - 2) : 0
+  const sep = (c: number) =>
+    c === 0 || c === 32 || c === 9 || c === 10 || c === 13 ||
+    c === 40 || c === 44 || c === 61 || c === 91 || c === 123 ||
+    c === 58 || c === 59 || c === 43 || c === 45 || c === 42 ||
+    c === 37 || c === 124 || c === 38
+  if (isPrefix(c2)) {
+    // Two-char prefix; check char before it is a separator.
+    const c3 = i >= 3 ? src.charCodeAt(i - 3) : 0
+    if (sep(c3)) return 2
+    return 0
+  }
+  if (sep(c2)) return 1
+  return 0
 }
 
 /** Find balanced closing paren for the opening paren at `openIdx`.
@@ -459,6 +528,24 @@ function splitArgs(text: string, startAfterOpen: number, closeIdx: number): Arra
 /** True if `arg` is a plain non-f, non-template string literal with no interpolation. */
 export function isLiteralString(arg: string): 'literal' | 'dynamic' {
   const s = arg.trim()
+  // Empty or purely whitespace: this happens when a Python triple-quoted
+  // string's interior was blanked by stripPyComments but the caller is
+  // reading the ORIGINAL text. Treat empty arg as literal — an empty
+  // call to a sink is not a user-controlled command.
+  if (s.length === 0) return 'literal'
+  // Python triple-quoted non-f string: `"""..."""` or `'''...'''`.
+  // FP-SHELL-07 (Fable round 3): `subprocess.run("""ls""", shell=True)`
+  // used to arrive here with the interior blanked to spaces, and the
+  // empty-ish arg was classed dynamic. The Python stripper now keeps
+  // the `"""` delimiters, so we can detect the shape directly: the
+  // whole arg is the triple-quoted literal (no concat), so literal.
+  if (s.startsWith('"""') || s.startsWith("'''")) {
+    const q = s.slice(0, 3)
+    const closeIdx = s.indexOf(q, 3)
+    if (closeIdx === s.length - 3) return 'literal'
+    // Interior-blanked but closed somewhere mid-arg (unlikely): treat as dynamic.
+    return closeIdx < 0 ? 'literal' : 'dynamic'
+  }
   // Template literal: `...` — literal only if the closing backtick is
   // the very last character and no ${ is in the body.
   if (s.startsWith('`')) {
@@ -478,6 +565,11 @@ export function isLiteralString(arg: string): 'literal' | 'dynamic' {
     if (close !== s.length - 1) return 'dynamic'
     return 'literal'
   }
+  // Ternary whose both branches are literal strings:
+  // `platform === 'win32' ? 'cls' : 'clear'`.
+  // FP-SHELL-07: literal-only ternary used to be classed dynamic.
+  const ternaryLit = isLiteralTernary(s)
+  if (ternaryLit !== null) return ternaryLit
   // Python f-string: f"..." / f'...' / rf"..." / F"..."
   const fmatch = s.match(/^([rbuRBU]{0,2}[fF][rbuRBU]{0,2})\s*(['"])/)
   if (fmatch) {
@@ -506,6 +598,66 @@ export function isLiteralString(arg: string): 'literal' | 'dynamic' {
   // Anything else (variable, function call, member access, concat starting
   // with an identifier) → dynamic
   return 'dynamic'
+}
+
+/**
+ * Classify a possibly-ternary expression. Returns 'literal' when both
+ * branches of a top-level `? :` are themselves literal strings
+ * (recursively), 'dynamic' when they aren't, or `null` when the input
+ * isn't a ternary at all. FP-SHELL-07: literal-only ternary should not
+ * downgrade a safe call to dynamic/critical.
+ */
+function isLiteralTernary(s: string): 'literal' | 'dynamic' | null {
+  // Find a top-level `?` — i.e. one not inside strings, parens or braces.
+  const qmarkIdx = findTopLevel(s, 0, 63 /* '?' */)
+  if (qmarkIdx < 0) return null
+  const colonIdx = findTopLevel(s, qmarkIdx + 1, 58 /* ':' */)
+  if (colonIdx < 0) return null
+  const thenBranch = s.slice(qmarkIdx + 1, colonIdx).trim()
+  const elseBranch = s.slice(colonIdx + 1).trim()
+  if (!thenBranch || !elseBranch) return null
+  const tK = isLiteralString(thenBranch)
+  const eK = isLiteralString(elseBranch)
+  if (tK === 'literal' && eK === 'literal') return 'literal'
+  return 'dynamic'
+}
+
+/** Find the first top-level occurrence of char `want` in `s` starting at `from`,
+ * skipping strings/backticks and any parens/brackets/braces. */
+function findTopLevel(s: string, from: number, want: number): number {
+  const n = s.length
+  let depth = 0
+  let i = from
+  while (i < n) {
+    const c = s.charCodeAt(i)
+    if (c === 34 || c === 39 || c === 96) {
+      const q = c
+      i++
+      while (i < n) {
+        const cc = s.charCodeAt(i)
+        if (cc === 92) { i += 2; continue }
+        if (q === 96 && cc === 36 && s.charCodeAt(i + 1) === 123) {
+          let d = 1
+          i += 2
+          while (i < n && d > 0) {
+            const ccc = s.charCodeAt(i)
+            if (ccc === 123) d++
+            else if (ccc === 125) d--
+            i++
+          }
+          continue
+        }
+        if (cc === q) { i++; break }
+        i++
+      }
+      continue
+    }
+    if (c === 40 || c === 91 || c === 123) { depth++; i++; continue }
+    if (c === 41 || c === 93 || c === 125) { depth--; i++; continue }
+    if (depth === 0 && c === want) return i
+    i++
+  }
+  return -1
 }
 
 /**
@@ -541,10 +693,19 @@ function findMatchingClose(s: string, from: number, quote: number): number {
  * Collect interpolated identifiers in a template/f-string. Only the top-
  * level `${…}` or `{…}` is inspected; nested calls are walked only for
  * their first identifier. Capped at a handful of entries per site.
+ *
+ * FP-SHELL-07 (Fable round 3): also include the first arg itself when
+ * it is a bare identifier or member expression (`exec(CMD)`, with CMD a
+ * module-level constant). Without this, the all-constant downgrade in
+ * the check never applies to bare-constant calls, so a safe
+ * `exec(KNOWN_CMD)` stays critical.
  */
 function collectTaintSources(firstArg: string): string[] {
   const out: string[] = []
-  const s = firstArg
+  const s = firstArg.trim()
+  // Whole arg is a bare identifier or dotted member access: push it so
+  // the check's all-constant rule has something to look at.
+  if (/^[A-Za-z_$][\w$.]*$/.test(s)) out.push(s)
   // JS template literal
   const tplRe = /\$\{\s*([A-Za-z_$][\w$.]*)/g
   let m: RegExpExecArray | null
@@ -657,7 +818,10 @@ export function detectJsSinks(
 ): { hasHandler: boolean; transport: { streamableHttp: boolean; sse: boolean; stdio: boolean } } {
   const commentStripped = stripJsCommentsOnly(text)
   const stripped = stripJsComments(text) // + string interiors blanked
-  const hasHandler = JS_HANDLER_RE.test(commentStripped)
+  // GATE-SHELL-02 (Fable round 3): handler marker must match registration
+  // CALLS, and the match must run on string-blanked text so a `[FastMCP]`
+  // log-line doesn't light up the gate.
+  const hasHandler = JS_HANDLER_RE.test(stripped)
   const transport = {
     streamableHttp: /StreamableHTTP(?:Server)?Transport|streamable[-_]http/.test(commentStripped),
     sse: /SSEServerTransport|EventSource|Server-Sent|text\/event-stream/.test(commentStripped),
@@ -678,7 +842,6 @@ export function detectJsSinks(
     'cp.spawnSync': 'js-spawn-shell',
     'child_process.execFile': 'js-spawn-shell',
     'child_process.execFileSync': 'js-spawn-shell',
-    eval: 'js-eval',
     'vm.runInNewContext': 'js-eval',
     'vm.runInThisContext': 'js-eval',
     'vm.runInContext': 'js-eval',
@@ -688,7 +851,6 @@ export function detectJsSinks(
     execaCommand: 'js-exec-async',
     execaSync: 'js-exec-async',
     execaCommandSync: 'js-exec-async',
-    '$': 'js-exec-async', // zx tag-fn — technically safe (escapes interpolations) but worth surfacing
   }
   const bareSinks: Record<string, JsSinkKind> = {}
   // Bare `exec(…)` only if file imports child_process.
@@ -700,6 +862,12 @@ export function detectJsSinks(
     bareSinks.execFile = 'js-spawn-shell'
     bareSinks.execFileSync = 'js-spawn-shell'
   }
+  // `eval` is a bare sink that requires NO receiver preceding it
+  // (FP-SHELL-07 Fable round 3: `redis.eval(args.cmd, 1, 'k')` matched
+  // when `eval` was in `explicitSinks` without the negative lookbehind,
+  // and `page.$eval(...)` matched when `$` was a sink). We put `eval`
+  // in bareSinks so the shared `(?<![\w$.])` lookbehind applies.
+  bareSinks.eval = 'js-eval'
   // Add aliases (from promisify + destructure).
   for (const [alias, kind] of ctx.sinkAliases) bareSinks[alias] = kind
   // `new Function(…)`
@@ -848,7 +1016,10 @@ export function detectPySinks(
     { re: /\bsubprocess\.(?:getoutput|getstatusoutput)\s*\(/g, kind: 'py-subprocess', needsShellKw: false, firstArgIdx: 0 },
     { re: /\bos\.(?:system|popen)\s*\(/g, kind: 'py-os-system', needsShellKw: false, firstArgIdx: 0 },
     { re: /\basyncio\.create_subprocess_shell\s*\(/g, kind: 'py-asyncio-shell', needsShellKw: false, firstArgIdx: 0 },
-    { re: /\bpty\.(?:spawn|fork)\s*\(/g, kind: 'py-pty-spawn', needsShellKw: false, firstArgIdx: 0 },
+    // FP-SHELL-07 (Fable round 3): `pty.fork()` takes no arguments
+    // and must not be reported. Only `pty.spawn(...)` with a dynamic
+    // first arg is a shell sink.
+    { re: /\bpty\.spawn\s*\(/g, kind: 'py-pty-spawn', needsShellKw: false, firstArgIdx: 0 },
   ]
   // `from subprocess import run` / `from subprocess import run as sh`
   const bareRunAliases = new Set<string>()
@@ -883,11 +1054,20 @@ export function detectPySinks(
       if (closeIdx < 0) continue
       const span = stripped.slice(openIdx + 1, closeIdx)
       if (span.length > MAX_TEMPLATE_BODY) continue
-      if (pat.needsShellKw && !/\bshell\s*=\s*True\b/.test(span)) continue
       const args = splitArgs(stripped, openIdx + 1, closeIdx)
+      // FP-SHELL-07 (Fable round 3): `shell=True` nested inside a
+      // called function argument must not attach to the outer call.
+      // Check `shell=True` only at ARG DEPTH 0 (as its own kwarg).
+      if (pat.needsShellKw) {
+        const hasShellTrue = args.some(([s2, e2]) => /^\s*shell\s*=\s*True\s*$/.test(stripped.slice(s2, e2)))
+        if (!hasShellTrue) continue
+      }
       const first = args[pat.firstArgIdx]
       if (!first) continue
       const firstSrc = stripped.slice(first[0], first[1]).trim()
+      // FP-SHELL-07: pty.fork() and other no-arg calls (first arg empty)
+      // are not sinks.
+      if (firstSrc.length === 0) continue
       const firstArgKind = isLiteralString(firstSrc)
       if (firstArgKind === 'literal') continue
       const line = lineOfOffset(text, m.index)

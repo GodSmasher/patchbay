@@ -301,15 +301,22 @@ export function parseYarnLock(text: string): Record<string, string> | null {
   const out: Record<string, string> = {}
   const blocks = text.split(/\n(?=[^\s])/)
   for (const b of blocks) {
-    // Header like: "@modelcontextprotocol/sdk@^1.25.2":
-    //   or berry alias list: "@scope/pkg@npm:^1.0.0, @scope/pkg@npm:^2.0.0":
-    const h = b.match(/^"?(@?[^"\n@]+)@[^:]+":/) || b.match(/^(@?[^\n@]+)@[^:]+:/)
-    if (!h) continue
-    const name = h[1]!.trim()
+    // Classic yarn header: "@scope/pkg@^1.25.2":
+    //   or multi-spec:     "@scope/pkg@^1.0.0", "@scope/pkg@^2.0.0":
+    // Yarn berry header:   "@scope/pkg@npm:^1.0.0, @scope/pkg@npm:^2.0.0":
+    // Fable DEP-LOCK-01 (round 3): the earlier `[^:]+` regex failed on
+    // the `npm:` protocol embedded in the spec, so the capture tripped
+    // to just `"` as the name. Allow anything-but-quote in the spec.
+    let name: string | null = null
+    const hQuoted = b.match(/^"(@?[^@"]+)@[^"]+"\s*:/)
+    const hBare = b.match(/^(@?[^@\s"]+)@[^\s:]+:/)
+    if (hQuoted) name = hQuoted[1]!.trim()
+    else if (hBare) name = hBare[1]!.trim()
+    if (!name) continue
     // classic yarn: version "1.0.0"
     const vClassic = b.match(/\n\s+version\s+"([^"]+)"/)
-    // yarn berry: version: 1.0.0
-    const vBerry = b.match(/\n\s+version:\s+([^\s"]+)/)
+    // yarn berry: version: 1.0.0 (optionally quoted)
+    const vBerry = b.match(/\n\s+version:\s+"?([^\s"]+)"?/)
     const v = vClassic?.[1] ?? vBerry?.[1]
     if (v && !(name in out)) out[name] = v
   }
@@ -324,7 +331,7 @@ export function parseYarnLock(text: string): Record<string, string> | null {
  */
 export function parseBunLock(text: string): Record<string, string> | null {
   // Strip line comments outside strings, and block comments.
-  const stripped = text
+  const commentsStripped = text
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .split('\n')
     .map((line) => {
@@ -342,6 +349,11 @@ export function parseBunLock(text: string): Record<string, string> | null {
       return inStr ? line : line.slice(0, idx)
     })
     .join('\n')
+  // Fable DEP-LOCK-01 (round 3): bun.lock is JSONC WITH trailing
+  // commas (`"foo",\n}`), which strict JSON.parse rejects. Strip them.
+  // We walk outside strings and remove `,` that is followed only by
+  // whitespace before a `}` or `]`.
+  const stripped = stripJsoncTrailingCommas(commentsStripped)
   let parsed: unknown
   try { parsed = JSON.parse(stripped) } catch { return null }
   if (!parsed || typeof parsed !== 'object') return null
@@ -414,6 +426,46 @@ export function parsePoetryLock(text: string): Record<string, string> | null {
 
 /** Max lockfile size we are willing to read: 10 MiB. Fable SEC-PROBE-03. */
 const MAX_LOCKFILE_BYTES = 10 * 1024 * 1024
+
+/**
+ * Remove trailing commas (JSONC) from `text`, walking only outside
+ * strings so a legitimate `",\n }` inside a string value survives.
+ * Used by `parseBunLock`.
+ */
+function stripJsoncTrailingCommas(text: string): string {
+  const out: string[] = []
+  const n = text.length
+  let i = 0
+  while (i < n) {
+    const c = text.charCodeAt(i)
+    if (c === 34 /* " */) {
+      // Pass through the string verbatim.
+      const start = i
+      i++
+      while (i < n) {
+        const cc = text.charCodeAt(i)
+        if (cc === 92) { i += 2; continue }
+        if (cc === 34) { i++; break }
+        i++
+      }
+      out.push(text.slice(start, i))
+      continue
+    }
+    if (c === 44 /* , */) {
+      // Look ahead: skip whitespace, drop the comma if next non-ws is ] or }.
+      let j = i + 1
+      while (j < n && (text.charCodeAt(j) === 32 || text.charCodeAt(j) === 9 || text.charCodeAt(j) === 10 || text.charCodeAt(j) === 13)) j++
+      if (j < n && (text.charCodeAt(j) === 125 /* } */ || text.charCodeAt(j) === 93 /* ] */)) {
+        // skip the comma
+        i++
+        continue
+      }
+    }
+    out.push(text[i]!)
+    i++
+  }
+  return out.join('')
+}
 
 /**
  * Given a manifest file at `manifestPath`, locate the lockfile that
