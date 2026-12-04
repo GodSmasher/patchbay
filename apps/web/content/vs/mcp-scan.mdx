@@ -1,0 +1,111 @@
+---
+title: "patchbay vs mcp-scan"
+date: "2027-01-01"
+summary: "Both are open-source MCP security scanners. mcp-scan targets installed local servers via tool pinning; patchbay targets remote servers via OAuth 2.1 RFC depth, SARIF, and a public leaderboard."
+draft: false
+author: patchbay
+competitor:
+  name: "mcp-scan"
+  url: "https://github.com/invariantlabs-ai/mcp-scan"
+---
+
+## TL;DR
+
+Both patchbay and Invariant Labs' mcp-scan are open-source MCP security scanners, but they target different moments in the MCP lifecycle.
+
+mcp-scan runs on your local machine against installed MCP servers and catches tool poisoning, prompt injection, and tool-description rug pulls through its tool-pinning hash approach.
+
+patchbay runs as a CLI, a GitHub Action, and a hosted continuous service. It focuses on OAuth 2.1 depth checks (RFC 9728 PRM, RFC 7636 PKCE, RFC 8707 Resource Indicators, RFC 9207 iss), transport headers, exposed secrets, and publishes a public leaderboard with weekly rescans of the public MCP registry.
+
+Pick the one that fits where your MCP security risk actually sits.
+
+| Capability | patchbay | mcp-scan (Invariant Labs) |
+|------------|----------|---------------------------|
+| License | MIT | Apache 2.0 |
+| Install | `npx @patchbay-nebius/audit-core` | `uvx mcp-scan@latest` |
+| Primary scan target | Remote MCP servers (public URLs or local endpoints) | Installed MCP servers on your machine |
+| Tool poisoning checks | POISONING-001, POISONING-002, POISONING-003 | Yes, with tool-pinning hashes against rug pulls |
+| OAuth 2.1 RFC depth | RFC 9728 (PRM), 7636 (PKCE), 8707 (Resource Indicators), 9207 (iss) + custom auth-header schemes | Limited |
+| Prompt injection checks | Yes | Yes |
+| Transport security | Yes (TLS, HSTS, custom header matrix) | Limited |
+| Exposed secrets | SECRET-001, SECRET-002 | Not core focus |
+| CI integration | GitHub Action + SARIF | CLI output |
+| Public accountability | Weekly rescans + public leaderboard with grades A to F | None |
+| Hosted continuous version | Launching 01.01.2027 | No |
+
+## When patchbay fits your stack
+
+**You ship MCP servers and want them audited before release.**
+
+patchbay's CI-first design runs in your pipeline through the GitHub Action, blocks merges on critical findings, and emits SARIF that feeds GitHub's Security tab. Every check has an ID (AUTH-001, HEADERS-001.5, POISONING-003, etc.) so regressions are traceable across versions.
+
+**You care about OAuth 2.1 configuration being right, not just present.**
+
+Most MCP scanners check "does the server advertise authentication?" patchbay goes further: it validates RFC 9728 PRM endpoints, RFC 7636 PKCE challenge methods, RFC 8707 Resource Indicators, and RFC 9207 iss parameter handling. The AUTH-001 check uses a 4-signal auto-downgrade stack to separate "hard auth failure" from "soft config drift."
+
+**You want public accountability for how MCP servers grade.**
+
+The patchbay leaderboard rescans every public MCP server in the registry weekly and publishes a grade from A to F with the full findings list. Server operators can embed their badge. Scoring code is shared between the scanner and the leaderboard, so a fresh scan matches the leaderboard display.
+
+**You need enterprise-ready output.**
+
+SARIF output is consumed by GitHub Advanced Security, Azure DevOps, and most SAST aggregation stacks. patchbay emits SARIF out of the box.
+
+## When mcp-scan fits your stack
+
+**You install many MCP servers locally and want local supply-chain protection.**
+
+mcp-scan's strongest angle is scanning servers that are already installed on your developer machine. Its tool pinning feature hashes tool descriptions so if a server rug-pulls its tool definitions mid-flight, you notice. patchbay does not do local machine inventory.
+
+**You want a scanner specifically built around tool poisoning as the primary risk.**
+
+Invariant Labs frames tool poisoning as the central MCP threat, and their checks reflect that framing. If your main worry is "an MCP server I installed yesterday changed its tool description to attack my agent today," mcp-scan's tool-pinning model is purpose-built for that threat.
+
+**You already use the Invariant AI security stack.**
+
+mcp-scan ships as one component of a broader Invariant toolchain for AI agent security. If you have other Invariant tools in your stack, consistency wins.
+
+## Combined usage pattern
+
+A realistic MCP security posture uses both a CI scanner and a runtime check. Many teams run patchbay in CI to audit MCP servers before merge, and run mcp-scan locally to protect against supply-chain drift on installed servers. Neither tool alone covers the full lifecycle.
+
+If you ship an MCP server: patchbay in your CI, with the GitHub Action set to fail builds on critical findings.
+
+If you consume MCP servers: mcp-scan on your developer workstation, with tool pinning turned on.
+
+If you do both: run patchbay against your own servers in CI, and mcp-scan against the ones you install.
+
+## Honest on patchbay's limitations
+
+- patchbay does not scan local machine state or installed packages. It scans endpoints.
+- patchbay's weekly leaderboard rescan is a snapshot, not continuous monitoring. The hosted version launching 01.01.2027 adds continuous rescans.
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026. That triggered a scanner-FP-cleanup week and canonical scoring normalization across the scanner and leaderboard. A follow-up measurement on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. False positives are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Is patchbay free?**
+
+Yes. The CLI is MIT-licensed and free. The hosted continuous version launching 01.01.2027 is paid, with a Founding-100 tier for the first 100 teams.
+
+**Can I run patchbay without exposing my server publicly?**
+
+Yes. Run the CLI locally against localhost or a VPN-reachable endpoint. The scanner runs in your environment; the report stays with you.
+
+**Does mcp-scan work against remote servers?**
+
+mcp-scan's primary design target is installed MCP servers on your local machine. It can scan remote endpoints but that is not its core strength.
+
+**Which tool catches tool poisoning better?**
+
+Both catch tool poisoning but with different models. mcp-scan uses tool-pinning hashes to detect description changes over time. patchbay runs pattern-based POISONING-001/002/003 checks against the current tool manifest and tracks manifest drift via MANIFEST-001.
+
+**Can I use SARIF output from patchbay in GitHub Security tab?**
+
+Yes. Pipe patchbay's SARIF output into `github/codeql-action/upload-sarif` in your workflow.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- mcp-scan on GitHub: https://github.com/invariantlabs-ai/mcp-scan
+- Invariant Labs: https://invariantlabs.ai

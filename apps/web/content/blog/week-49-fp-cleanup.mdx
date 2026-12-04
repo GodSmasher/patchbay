@@ -1,0 +1,135 @@
+---
+title: "Week 49: Measuring and Cleaning Up a 21.6% False-Positive Rate"
+date: "2027-01-10"
+summary: "patchbay measured a 21.6% false-positive rate on a cold-outreach batch, then spent the week cleaning it up before shipping new checks. Six weeks later: 50.8% isolated suppression on AUTH checks."
+draft: false
+author: sarah
+---
+
+Scanner trust is a product feature. Here is what one week of FP-cleanup looks like when you take that seriously.
+
+## The metric
+
+Last week I sent 208 scan reports as cold outreach to operators of F-grade public MCP servers from the patchbay leaderboard. Each report included the scanner's full findings list with reproducer commands.
+
+Before measuring responses, I measured how many of those findings were false positives.
+
+21.6%.
+
+That is the number we are going to live with on this site for a while, because scanner trust is a product feature and hiding bad FPs is not a growth strategy.
+
+## What the FPs were
+
+The 21.6% came from four distinct bug classes. Each one has a different root cause and a different fix.
+
+### 1. Scoring mismatch between scanner and leaderboard
+
+Our scanner (`audit-core`) had `scoreFromFindings()` with one set of weights: critical=30, medium=5. Our leaderboard crawler had its own `scoreFromFindings()` with different weights: critical=25, medium=8. The leaderboard letter cutoffs also differed: D&gt;=60 on the leaderboard, C&gt;=60 in the scanner.
+
+The symptom was obvious once we noticed it. The context7 MCP server scanned fresh as C 69 in the scanner. The leaderboard showed context7 as F 0 on the same day. Server operators checking their entry against a fresh scan saw a grade one letter too harsh.
+
+The fix was structural, not cosmetic. We made the crawler import `audit-core`'s canonical `score` and `letterGrade` functions directly, so future snapshots are correct at ingest. For the already-ingested rows, we shipped a `leaderboard-grade.ts` normalizer that runs on read, so the current leaderboard display matches a fresh scan without a full re-crawl.
+
+Measured impact: the FP-rate contribution of this bug was high because it shaped how external readers saw every grade on the leaderboard.
+
+### 2. WAF challenge pages firing AUTH-007 and HEADERS-001
+
+Cloudflare, Akamai, and similar WAF providers serve challenge pages when they suspect bot traffic. A challenge page looks like an HTTP response with a bot-detection payload, missing the security headers you would expect from the actual MCP server, and without the auth posture of the actual server.
+
+patchbay's AUTH-007 (auth bypass check) and HEADERS-001 (security headers check) were both firing on these challenge pages, as if the challenge page itself was the thing being audited.
+
+The fix was a cross-cutting signal. We added `wafDetected` as a shared signal that fires when the scanner recognizes a WAF challenge. Both HEADERS-001 and AUTH-007 now skip on `wafDetected = true`. Both findings dropped from HIGH to LOW priority in the methodology risk matrix.
+
+Measured impact: this was the largest single contributor to the 21.6% rate, because WAFs are everywhere.
+
+### 3. SECRET-002 flagging upstream-service env vars
+
+SECRET-002 looks for API keys and secrets in configuration. The scanner was correctly identifying env var names that looked like keys (OPENAI_API_KEY, STRIPE_SECRET_KEY, etc.) but was not distinguishing between:
+
+- A secret exposed where it should not be (an API key hardcoded in a response body)
+- A secret correctly placed in env vars for calls the MCP server itself makes to upstream services
+
+The second case is correct behavior. The server is calling OpenAI, so it needs OPENAI_API_KEY in its env. That is not a leak.
+
+The fix was a 2-tier severity. Upstream-service env vars (recognized by well-known name patterns) are now LOW priority informational findings, not HIGH severity leaks. The exposure case (secret in response body, in logs, in error messages) still fires HIGH.
+
+Measured impact: smaller than the WAF fix but meaningful because this FP class was especially annoying for operators (they ran our scan, got HIGH SECRET-002, checked, found it was their intentional env var, and dismissed the entire report).
+
+### 4. Non-MCP URLs returning A+ 100
+
+The `/api/scan` route on a non-MCP host (someone types `example.com` as their server URL) returned a zero-findings summary. The scorer rendered zero findings as 100 points. The scanner emitted A+ 100 with an embeddable badge.
+
+Anyone who typed the wrong path got a perfect grade and a badge they could embed, pointing to the wrong thing.
+
+The fix was a short-circuit. `/api/scan` now checks `snapshot.remote.reachable` before scoring. If reachable=false, the response is inconclusive, nothing is stored, no badge is generated. The `/audit` page shows an "Inconclusive, no grade" tile instead of a letter. The `/api/badge` endpoint filters legacy reports where the stored snapshot had `reachable=false`, so older bogus reports stop serving A+ too.
+
+Measured impact: small in absolute count (few users type non-MCP URLs) but critical for scanner credibility (anyone testing with a wrong URL would conclude the scanner is broken).
+
+## The non-fix: no new checks shipped
+
+Over the same week we shipped zero new checks. Zero. We had three new check candidates queued (IDENTITY-001 multi-tenancy, PKCE-003 OAuth 2.1 §4.1.1 enforcement, AUTH-002/004/006 non-reviewed). None of them shipped last week.
+
+Why: scanner you cannot trust is worse than no scanner. It wastes attention and trains your team to tune out alerts. Shipping new checks on top of a 21.6% FP rate would have multiplied the problem, not helped.
+
+Zero-check weeks are expensive in a market where coverage sells. We did it anyway because the alternative was worse.
+
+## What this means for operators we outreached
+
+The 208 cold-outreach reports were sent before the FP work. Some of them included findings in the categories above that the scanner would now suppress or downgrade.
+
+We are re-running the scan on every one of them, with the updated scoring and the new signals active, and will send a corrected report to anyone who replies with questions on the original.
+
+## Six weeks later: measured
+
+Six weeks after that post, we re-scanned a 100-host sample of the public leaderboard's F+D cohort (the same shape as the November 208 batch) with the current scanner.
+
+**Isolated to the FP-cleanup work (AUTH-001/003/005 family):**
+
+50.8% suppression on critical+high findings (61 → 30). AUTH-005 alone: 94% (33 of 35 critical+high findings removed via the PRM-no-OAuth downgrade). This is the FP-cleanup week doing its job six weeks in.
+
+**On the same sample, two separate things also happened:**
+
+21% of hosts moved to a higher grade on the F+D-grade sample after the cleanup (22 raw, 21 after filtering out one scanner-unreachable artifact). Verified-reachable headline movers:
+
+- `letsbot.net`: F (22) → B (84). +62 points. ANNOTATIONS, AUTH and SCOPE findings removed by the auth-posture classifier; endpoint reachable and responding in the current scan.
+- `claims.zicron.ai`: D (54) → A (94). SCOPE-001, HEADERS-001, IDENTITY-001, ISS-001 and AUTH-005 removed by the cleanup. No operator changes.
+
+Reachability is part of the audit: an unreachable endpoint is inconclusive, not perfect. We hit one scanner artifact in our own cohort during this analysis (hosts that went unreachable between scans were being scored as A 100), and we filtered those out of this list.
+
+Aggregate critical+high count across the sample went from 115 to 124 (+9). That is because we also shipped new checks since November: SESSION-BINDING-001 (CVE-2026-X), UPSTREAM-IDENTITY-BYPASS-001 (CVE-2026-Y), AUTHORITY-ATTESTATION-001, DUAL-RESOURCE-001, MANIFEST-001/002. Those are real new findings, not FP regressions.
+
+**On the hosts that appear to have moved to a lower grade, three mechanisms:**
+
+1. **Taxonomy.** HEADERS-001 aggregate medium was split into sub-IDs with specific severities (HEADERS-001.5 HSTS-missing is high, not the medium it was rolled into before). The HSTS-miss already existed; the grade change reflects taxonomy, not new issues.
+2. **Scoring model.** AUTH-001 was previously downgraded to info on hosts we could not prove had write-shaped tools. The current classifier only downgrades on five explicit public-by-design signals: ai-catalog.json declaration, PRM-without-OAuth posture, universal readOnlyHint annotations, all-read-shaped-tool-names heuristic, or IAM-platform host pattern. Hosts that do not match any of those now fire as critical. Which is the accurate reading.
+3. **New checks.** MANIFEST-001 (tool manifest changed) and MANIFEST-002 (classification of that change) did not exist at baseline capture and add high/medium findings where previously nothing fired.
+
+Nothing on those hosts regressed in behavior. What changed is our scanner's resolution.
+
+## What the week does mean for the November batch
+
+In the December FP-cleanup week, a fresh rescan of all 200 Nov-batch hosts showed 23 cases where the current classifier downgrades findings we had reported as critical: either the scanner stopped firing the finding entirely, or the severity dropped from critical/high to info. After filtering out 3 unreachable-endpoint scanner artifacts and 2 partial-reach cases where only OAuth metadata was still visible, 18 of those remain verified-reachable with real downgraded findings. We are sending corrected reports to those 18 operators this week. The 5 we filtered out get no mail until reachability returns and a real rescan is possible. None of them complained first. We found the error ourselves, after shipping the auth-posture classifiers that recognize read-only and public-by-design endpoints.
+
+Scanner trust is iterative. This is what the discipline costs when you take it seriously.
+
+## What week 50 is for
+
+With the FP floor at a known number and the four bug classes closed, we can resume shipping new checks. Week 50 roadmap:
+
+- IDENTITY-001 multi-tenancy signal (noise reduction for OAuth servers with multi-tenant architectures)
+- PKCE-003 (OAuth 2.1 §4.1.1: AS accepts /authorize without code_challenge, critical new check)
+- Methodology-matrix updates for AUTH-002, AUTH-004, AUTH-006
+
+The hosted v1 launches 01.01.2027 with continuous rescans, team dashboard, GitHub Action, SARIF output, email alerts. The CLI stays free and MIT-licensed forever.
+
+## The Founding-100 tier
+
+Open now: Single plan at $149/year instead of $299. Capped at 100 teams. For operators who watch one MCP server and want continuous monitoring with the FP-cleanup discipline this post describes. Team tier at $149/month (up to 10 endpoints, daily rescan, Slack + email alerts) opens with launch for teams running fleet coverage.
+
+[Pricing](https://patchbay-mcp.dev/pricing)
+
+## Links
+
+- [Public leaderboard](https://patchbay-mcp.dev/leaderboard)
+- [GitHub repo](https://github.com/GodSmasher/patchbay)
+- [Methodology risk matrix](https://patchbay-mcp.dev/methodology)

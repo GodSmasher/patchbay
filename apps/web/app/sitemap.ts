@@ -3,12 +3,20 @@ import { POSTS } from './blog/_data'
 import { DOCS } from './docs/_data'
 import { loadLeaderboardSnapshot } from '@/lib/leaderboard-store'
 import { loadAllCves } from '@/lib/cve'
+import { loadContentSection } from '@/lib/content'
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://patchbay-mcp.dev'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date()
-  const posts = POSTS.filter((p) => !p.draft)
+  // Blog MDX wins over a TSX post of the same slug, same as the route
+  // renderer. The sitemap mirrors that priority so search engines see
+  // one canonical entry per slug.
+  const mdxBlog = loadContentSection('blog')
+  const mdxBlogSlugs = new Set(mdxBlog.map((e) => e.slug))
+  const posts = POSTS.filter((p) => !p.draft && !mdxBlogSlugs.has(p.slug))
+  const vs = loadContentSection('vs')
+  const guides = loadContentSection('guides')
 
   const base: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/scan`, lastModified: now, changeFrequency: 'weekly', priority: 1 },
@@ -23,6 +31,26 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: new Date(p.date),
       changeFrequency: 'monthly' as const,
       priority: 0.9,
+    })),
+    ...mdxBlog.map((e) => ({
+      url: `${SITE_URL}/blog/${e.slug}`,
+      lastModified: new Date(e.frontmatter.date),
+      changeFrequency: 'monthly' as const,
+      priority: 0.9,
+    })),
+    { url: `${SITE_URL}/vs`, lastModified: now, changeFrequency: 'weekly', priority: 0.8 },
+    ...vs.map((e) => ({
+      url: `${SITE_URL}/vs/${e.slug}`,
+      lastModified: new Date(e.frontmatter.date),
+      changeFrequency: 'monthly' as const,
+      priority: 0.9,
+    })),
+    { url: `${SITE_URL}/guides`, lastModified: now, changeFrequency: 'weekly', priority: 0.8 },
+    ...guides.map((e) => ({
+      url: `${SITE_URL}/guides/${e.slug}`,
+      lastModified: new Date(e.frontmatter.date),
+      changeFrequency: 'monthly' as const,
+      priority: 0.8,
     })),
     { url: `${SITE_URL}/docs`, lastModified: now, changeFrequency: 'weekly', priority: 0.7 },
     ...DOCS.map((d) => ({

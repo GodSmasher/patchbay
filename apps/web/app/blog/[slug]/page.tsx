@@ -1,7 +1,11 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { MDXRemote } from 'next-mdx-remote/rsc'
 import { SubscribeBox } from '@/components/subscribe-box'
+import { ContentLayout } from '@/components/content-layout'
+import { mdxComponents } from '@/components/mdx-components'
+import { loadContentEntry, loadContentSection } from '@/lib/content'
 import { getPost, POSTS } from '../_data'
 import { Auth004RetirementStory } from './posts/auth-004-retirement-story'
 import { WhyYourMcpServerGotAnFDcrOpenRedirect } from './posts/why-your-mcp-server-got-an-f-dcr-open-redirect'
@@ -29,10 +33,31 @@ import { Headers001DepthUpgrade } from './posts/headers-001-depth-upgrade'
 import { UnauthWriteToolsBreakdown } from './posts/unauth-write-tools-breakdown'
 
 export function generateStaticParams() {
-  return POSTS.map((p) => ({ slug: p.slug }))
+  const tsxSlugs = POSTS.map((p) => p.slug)
+  const mdxSlugs = loadContentSection('blog').map((e) => e.slug)
+  // MDX wins over a TSX slug of the same name (see the lookup in BlogPost).
+  const all = new Set<string>([...mdxSlugs, ...tsxSlugs])
+  return [...all].map((slug) => ({ slug }))
 }
 
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+  const mdx = loadContentEntry('blog', params.slug, process.env.NODE_ENV !== 'production')
+  if (mdx) {
+    const url = mdx.frontmatter.canonical ?? `/blog/${mdx.slug}`
+    return {
+      title: `${mdx.frontmatter.title} · patchbay`,
+      description: mdx.frontmatter.summary,
+      alternates: { canonical: url },
+      ...(mdx.frontmatter.draft ? { robots: { index: false, follow: false } } : {}),
+      openGraph: {
+        title: mdx.frontmatter.title,
+        description: mdx.frontmatter.summary,
+        type: 'article',
+        url,
+        publishedTime: mdx.frontmatter.date,
+      },
+    }
+  }
   const post = getPost(params.slug)
   if (!post) return { title: 'Not found' }
   return {
@@ -79,6 +104,18 @@ const BODIES: Record<string, () => JSX.Element> = {
 }
 
 export default function BlogPost({ params }: { params: { slug: string } }) {
+  // MDX wins when both exist for the same slug — it's the future shape
+  // for blog posts and lets a migration land post-by-post.
+  const mdx = loadContentEntry('blog', params.slug, process.env.NODE_ENV !== 'production')
+  if (mdx) {
+    return (
+      <ContentLayout entry={mdx}>
+        <MDXRemote source={mdx.body} components={mdxComponents} />
+        <SubscribeBox page={`/blog/${mdx.slug}`} />
+      </ContentLayout>
+    )
+  }
+
   const post = getPost(params.slug)
   if (!post) notFound()
   const Body = BODIES[post.slug]
