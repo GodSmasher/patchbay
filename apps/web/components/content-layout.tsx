@@ -1,5 +1,6 @@
 import type { ContentEntry } from '@/lib/content'
 import Link from 'next/link'
+import { SiteShell } from '@/components/site-shell'
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://patchbay-mcp.dev'
 
@@ -94,8 +95,9 @@ export function ContentLayout({ entry, children }: { entry: ContentEntry; childr
   const authorLabel = fm.author === 'sarah' ? 'Sarah Vogel' : 'patchbay'
 
   return (
-    <main className="mx-auto max-w-3xl px-5 py-16 sm:px-8">
-      <nav className="mb-8 text-sm text-ink-mute">
+    <SiteShell>
+      <main className="mx-auto max-w-3xl px-5 pb-20 pt-10 sm:px-8">
+        <nav className="mb-8 text-sm text-ink-mute">
         <Link href="/" className="hover:text-ink">patchbay</Link>
         <span className="mx-2">/</span>
         <Link href={`/${section}`} className="hover:text-ink">{SECTION_LABEL[section]}</Link>
@@ -127,7 +129,8 @@ export function ContentLayout({ entry, children }: { entry: ContentEntry; childr
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(node) }}
         />
-      ))}
-    </main>
+        ))}
+      </main>
+    </SiteShell>
   )
 }
