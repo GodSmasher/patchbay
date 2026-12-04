@@ -1,0 +1,124 @@
+---
+title: "patchbay vs Ramparts"
+date: "2027-01-04"
+summary: "Ramparts scans two surfaces, MCP servers and agent skill files on disk, with YARA + LLM + OSV. patchbay scans MCP endpoints with OAuth 2.1 RFC depth, SARIF, and a public leaderboard. Different threat models, both open-source."
+draft: false
+author: patchbay
+competitor:
+  name: "Ramparts"
+  url: "https://github.com/getjavelin/ramparts"
+---
+
+## TL;DR
+
+Ramparts and patchbay are both open-source scanners that touch MCP servers, but their threat models diverge. Ramparts covers two surfaces in one tool: MCP servers reached over HTTP, SSE, stdio, or subprocess, plus agent **skill files** on disk (Claude Code slash commands, agentskills.io bundles, Cursor / Codex / Windsurf / Gemini equivalents). Its scanning pipeline is YARA rules plus LLM semantic analysis plus OSV.dev dependency lookups.
+
+patchbay focuses only on MCP servers, with deeper OAuth 2.1 RFC coverage (RFC 9728 PRM, 7636 PKCE, 8707 Resource Indicators, 9207 iss), a public weekly leaderboard, and a hosted continuous version launching 01.01.2027. Both ship SARIF output.
+
+Pick Ramparts if the risk you care about includes skill files an agent loads from disk (unreviewed `allowed-tools`, name-collision deception, bundled scripts). Pick patchbay if the risk is OAuth-protected MCP servers you ship or consume and you want public accountability for grades.
+
+| Capability | patchbay | Ramparts |
+|------------|----------|----------|
+| License | MIT | Apache 2.0 |
+| Language | TypeScript / Node | Rust |
+| Install | `npx @patchbay-nebius/audit-core` | `cargo install ramparts` |
+| MCP server scan | Yes (HTTP endpoint focused) | Yes (HTTP, SSE, stdio, subprocess) |
+| Agent skill scan | No | Yes (Claude Code, agentskills.io bundles, Cursor, Codex, Windsurf, Gemini) |
+| Static engine | Pattern checks + CVE catalog | YARA rules (52 pre-scan) with normalized + decoded views |
+| LLM-powered analysis | No (patterns + probes) | Yes |
+| OAuth 2.1 RFC depth | RFC 9728, 7636, 8707, 9207 + custom headers | Not documented as a core target |
+| Supply-chain dependency scan | SRC-DEP-001 (manifests) + SDK-CVE-001 (runtime fingerprint) | OSV.dev query for stdio launch packages + pinned deps |
+| SARIF output | Yes | Yes (SARIF 2.1.0) |
+| GitHub Action | Yes (official) | SARIF output flows into code-scanning; no dedicated Action documented |
+| CI gate (fail on severity) | Via SARIF severity in the Action | `--fail-on-findings high` |
+| Public leaderboard | Yes, weekly rescans of the public MCP registry | No |
+| Hosted continuous | Launching 01.01.2027 | No |
+| OWASP taxonomy tagging | Per-check mapping on /methodology | OWASP MCP Top 10 tags on every finding; Agentic Skills Top 10 on skill findings |
+
+## When Ramparts fits
+
+**You load skill files from disk and want them audited.**
+
+Ramparts' skill scanning covers Claude Code custom slash commands, agentskills.io bundles (with bundled `scripts/` and `references/`), and the Cursor / Codex / Windsurf / Gemini equivalents. It validates the agentskills.io name rules, flags directory-vs-`name:` mismatches as high-severity deception findings, and walks bundled scripts through YARA. patchbay does not scan skill files.
+
+**You want YARA rules on the MCP + skills surface.**
+
+Ramparts ships 52 YARA rules with an evasion-resistant rescan path (invisible / zero-width character stripping, NFKC homoglyph folding, iteratively decoded base64 / hex views). If YARA is a hard requirement for your SOC pipeline, Ramparts fits where a pattern-check scanner does not.
+
+**You want LLM-powered semantic analysis.**
+
+Ramparts runs an LLM pass over tool descriptions and skill bodies to catch intent-based attacks (descriptions that lie about behavior, sneaky permission requests). patchbay does not run an LLM analyzer today; its checks are deterministic pattern or probe rules.
+
+**You run Rust in your toolchain.**
+
+Ramparts installs as a Rust binary (`cargo install ramparts`). Single-binary deploy, no Node runtime needed.
+
+## When patchbay fits
+
+**You ship an MCP server and want CI-first auditing with GitHub Advanced Security.**
+
+patchbay ships an official GitHub Action. SARIF output feeds GitHub Advanced Security and most SAST aggregation stacks. Every check has an ID (AUTH-001, HEADERS-001.5, POISONING-003) so regressions trace cleanly across versions.
+
+**OAuth 2.1 configuration correctness matters to you.**
+
+patchbay drills into the RFCs: RFC 9728 PRM endpoint discovery, RFC 7636 PKCE challenge methods, RFC 8707 Resource Indicator binding, RFC 9207 iss parameter handling. The AUTH-001 check uses a 4-signal auto-downgrade stack to separate hard auth failure from soft config drift. Ramparts' README does not describe OAuth RFC coverage at the same resolution.
+
+**You want public accountability for MCP server grades.**
+
+The patchbay leaderboard rescans every public MCP server in the registry weekly and publishes grades A to F with the full findings list. Server operators can embed their badge. Scoring code is shared between the scanner and the leaderboard, so a fresh scan matches the public grade.
+
+**You want continuous monitoring on a hosted service.**
+
+The patchbay hosted version launching 01.01.2027 runs continuous rescans with team dashboards, GitHub Actions, SARIF uploads, and email alerts. Ramparts documents a `ramparts server` REST API mode for continuous monitoring you self-host; patchbay offers that plus a managed version.
+
+## Where they overlap
+
+Both scan live MCP servers. Both emit SARIF for GitHub code-scanning, GitLab, Azure DevOps. Both do supply-chain dependency work (patchbay via SRC-DEP-001 on package.json / pyproject.toml / requirements.txt and SDK-CVE-001 on runtime server fingerprints; Ramparts via OSV.dev lookups on stdio launch packages and pinned skill-bundle deps). Both tag findings with the OWASP MCP Top 10.
+
+The overlap is on the MCP-server surface and the SARIF-into-code-scanning workflow. The divergence is scope (patchbay stays on MCP; Ramparts covers MCP + agent skills), engine (patchbay uses deterministic patterns + probes; Ramparts adds YARA + LLM), and depth (patchbay deeper on OAuth 2.1 RFC coverage and public leaderboarding).
+
+## Combined usage
+
+A mixed stack is reasonable. Run Ramparts to scan skill files you add to `.claude/commands/`, your agentskills.io bundles, and your IDE configs. Run patchbay in CI against the MCP servers your team ships to catch OAuth posture regressions and get a shared public grade.
+
+Both emit SARIF; GitHub Advanced Security de-duplicates automatically. Different engines catch different attacks: YARA rules miss configuration drift that an RFC-aware probe catches; probes miss YARA-encoded malware signatures in bundled scripts.
+
+## Honest on patchbay's limitations
+
+- patchbay does not scan agent skill files on disk, bundled scripts, or IDE config files (`.claude/settings.json`, `.cursor/hooks.json`, VS Code tasks). Ramparts covers those.
+- patchbay does not run a YARA engine and does not run an LLM analyzer over tool descriptions today. Pattern-based checks dominate.
+- patchbay does not scan stdio MCP servers launched via npx / uvx against OSV.dev at launch time the way Ramparts does for `scan-config`.
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026. That triggered a scanner-FP-cleanup week and canonical scoring normalization across scanner and leaderboard. A follow-up measurement on 100 hosts in December 2026 showed 50.8% isolated FP suppression on AUTH checks (94% on AUTH-005 specifically). FPs are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Which scanner is faster to run?**
+
+Both can run in seconds against a single MCP server. Ramparts is a Rust binary and will typically have a lower cold-start cost per invocation. patchbay's end-to-end audit typically completes in about 20 seconds per server over the network.
+
+**Does Ramparts emit SARIF?**
+
+Yes. SARIF 2.1.0, suitable for GitHub Advanced Security, GitLab, and Azure DevOps code-scanning ingestion.
+
+**Which scanner has a GitHub Action?**
+
+patchbay ships an official GitHub Action. Ramparts' SARIF output flows into GitHub code-scanning via the standard `github/codeql-action/upload-sarif` step; the README does not advertise a dedicated published Action.
+
+**Can I run Ramparts without an LLM?**
+
+The YARA rule set runs deterministically. The LLM-powered analyzer is a separate pass; whether it runs depends on how you configure Ramparts in the runtime environment.
+
+**Does Ramparts have a public leaderboard?**
+
+No. patchbay is the only MCP scanner we found with a public leaderboard of MCP servers.
+
+**What is the FP rate on patchbay?**
+
+Measured 21.6% on a cold-outreach batch in November 2026. Triggered a scanner-FP-cleanup week with canonical scoring normalization, WAF-detected signal routing, SECRET-002 2-tier severity, and reachable=false short-circuit. Follow-up on 100 hosts in December 2026 measured 50.8% isolated FP suppression on AUTH checks, 94% on AUTH-005. We publish our cleanup work.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- Ramparts on GitHub: https://github.com/getjavelin/ramparts
+- Ramparts on crates.io: https://crates.io/crates/ramparts

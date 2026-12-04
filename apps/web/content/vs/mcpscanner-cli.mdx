@@ -1,0 +1,121 @@
+---
+title: "patchbay vs mcpscanner/cli"
+date: "2027-01-05"
+summary: "Both are open-source MCP scanners. mcpscanner/cli is a Go CLI with its own A-F grade and active-probe battery against a running endpoint. patchbay adds OAuth 2.1 RFC depth, SARIF, a GitHub Action, and a public weekly leaderboard."
+draft: false
+author: patchbay
+competitor:
+  name: "mcpscanner/cli"
+  url: "https://github.com/mcpscanner/cli"
+---
+
+## TL;DR
+
+mcpscanner/cli and patchbay both scan a running MCP server from the outside and emit an A-F grade. They diverge on how deep they drill into OAuth 2.1, how they integrate into CI, and whether the grade is accountable to a public leaderboard.
+
+mcpscanner/cli is a Go single-binary CLI with Homebrew, Scoop, and `go install` paths. Its strength is an active-probe battery (path traversal, command injection, SQL injection, SSRF to cloud-metadata endpoints, prompt injection reflection) plus a built-in SSRF guard that refuses to scan private IPs, loopback, link-local, and cloud-metadata ranges unless you pass `--allow-internal`. It also scans Claude Desktop / Cursor `mcpServers` config files via `--config`.
+
+patchbay is TypeScript / Node, MIT-licensed, ships as an npx CLI, a GitHub Action, and a hosted continuous version launching 01.01.2027. Its angle is OAuth 2.1 RFC-depth checks (RFC 9728, 7636, 8707, 9207), SARIF output for GitHub Advanced Security, and a public leaderboard that rescans every public MCP server weekly with grades shared between the scanner and the leaderboard display.
+
+Pick mcpscanner/cli for a Go-native single binary with active injection probes and built-in SSRF protection. Pick patchbay for deeper OAuth RFC coverage, GitHub Action + SARIF CI integration, and public leaderboard accountability.
+
+| Capability | patchbay | mcpscanner/cli |
+|------------|----------|----------------|
+| License | MIT | Apache 2.0 |
+| Language | TypeScript / Node | Go |
+| Install | `npx @patchbay-nebius/audit-core` | `brew install`, `go install`, `curl \| sh`, Scoop |
+| A-F grade | Yes, canonical scoring shared scanner + leaderboard | Yes, published formula `100 - crit*40 - high*15 - med*5 - low*1` |
+| Active injection probes | Limited (manifest + transport posture) | Path traversal, command injection, SQL injection, SSRF, prompt injection reflection |
+| SSRF guard | N/A (remote-URL scanner) | Blocks private IPs, loopback, link-local, cloud metadata by default |
+| OAuth 2.1 RFC depth | RFC 9728, 7636, 8707, 9207 + custom auth headers | Unauthenticated-access detection, default-credential testing |
+| Transport security | TLS, HSTS, CORS, custom header matrix | TLS presence, CORS wildcard / origin reflection |
+| Output formats | Text, JSON, SARIF | Text, JSON, HTML |
+| Config-file scanning | No (remote endpoints only) | Yes, scans Claude Desktop / Cursor `mcpServers` JSON |
+| GitHub Action | Yes | Not documented |
+| Public leaderboard | Yes, weekly rescans | No |
+| Hosted continuous | Launching 01.01.2027 | No |
+
+## When mcpscanner/cli fits
+
+**You want a single Go binary with no Node toolchain.**
+
+mcpscanner/cli installs through Homebrew, Scoop, `go install`, or a release-page binary. No `npx`, no `node_modules`. If your runners or workstations are Go-native or binary-first, that is a real friction reduction.
+
+**You want active injection probes against the endpoint.**
+
+mcpscanner/cli sends crafted payloads (`../../etc/passwd`, `; id`, `' OR '1'='1`, cloud-metadata URLs) and records reflection or error leakage. patchbay stays closer to protocol-level posture checks. If your threat model centers on classic web-app injection reaching through MCP, mcpscanner/cli's probe battery is a tighter fit.
+
+**You scan desktop config files, not just live endpoints.**
+
+Pointing `--config` at a Claude Desktop or Cursor `mcpServers` JSON lets mcpscanner/cli audit the local stdio MCP surface without hitting a server. patchbay today scans remote endpoints and MCP server directories, not operator-side client configs.
+
+**You need built-in SSRF protection for third-party scans.**
+
+mcpscanner/cli blocks private IPs, loopback, link-local, and cloud-metadata ranges by default; `--allow-internal` is explicit. For teams scanning customer or vendor endpoints, that default is a useful guardrail.
+
+## When patchbay fits
+
+**OAuth 2.1 configuration correctness is on your critical path.**
+
+patchbay drills into the RFCs: RFC 9728 PRM endpoint discovery, RFC 7636 PKCE challenge methods, RFC 8707 Resource Indicator binding, RFC 9207 iss parameter handling, plus custom auth-header schemes beyond Bearer. The AUTH-001 check uses a 4-signal auto-downgrade stack to separate hard auth failure from soft config drift.
+
+**You ship an MCP server and want CI-integrated audit via GitHub Action.**
+
+patchbay ships an official GitHub Action. SARIF output feeds GitHub Advanced Security. Every check has an ID (AUTH-001, HEADERS-001.5, POISONING-003) so regressions trace cleanly across versions.
+
+**You want public accountability for how MCP servers grade.**
+
+patchbay publishes a public leaderboard that rescans every public MCP server weekly with grades A to F and the full findings list. Scoring code is shared between scanner and leaderboard so a fresh scan matches the public grade. Server operators can embed their badge.
+
+**You want transparent methodology.**
+
+patchbay publishes a per-check FP-risk matrix and is public about measured false-positive rates. The November 2026 cold-outreach batch measured 21.6% FP, which triggered a scanner-FP-cleanup week. A follow-up measurement in December 2026 on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. Transparency on where the scanner struggles builds trust in the findings it does emit.
+
+## Where they overlap
+
+Both emit A-F grades. Both scan a running MCP endpoint. Both are free and open-source. Both can run locally without sending data to the vendor. Both emit JSON output that can be piped into other security tooling.
+
+The overlap is strongest on grade + endpoint scanning. The divergence is strongest on depth (patchbay deeper on OAuth RFCs, mcpscanner/cli deeper on injection probes) and ecosystem (patchbay has GitHub Action + SARIF + leaderboard, mcpscanner/cli has config-file scanning + SSRF guard).
+
+## Combined usage
+
+Different scanners catch different issues. Run patchbay in CI through its GitHub Action for OAuth and manifest-posture coverage with SARIF feeding GitHub Advanced Security. Run mcpscanner/cli on a developer workstation or as a secondary CI step for its active injection battery. Each emits machine-readable output; downstream alerting handles de-duplication.
+
+## Honest on patchbay's limitations
+
+- patchbay does not fire active injection payloads (path traversal, SQL injection, SSRF) against the endpoint today. Dynamic probing is lighter than mcpscanner/cli's battery.
+- patchbay does not scan Claude Desktop / Cursor `mcpServers` config files. It scans endpoints and repository directories.
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026. That triggered a scanner-FP-cleanup week and canonical scoring normalization. A follow-up measurement on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. FPs are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Which scanner is faster to run?**
+
+Both complete a remote scan in seconds. mcpscanner/cli's active-probe battery adds roundtrips (one per payload); patchbay's protocol-posture checks are closer to a single initialize + tools/list + metadata fetch. End-to-end patchbay typically completes in about 20 seconds per server.
+
+**Can I run both in the same CI pipeline?**
+
+Yes. Each emits its own output; patchbay adds SARIF for GitHub Advanced Security, mcpscanner/cli adds HTML + JSON. Downstream alerting handles de-duplication.
+
+**Which scanner emits A-F grades?**
+
+Both. The grade cutoffs and scoring weights differ. patchbay publishes its scoring formula in the FAQ and keeps the canonical scoring code in audit-core, used by both the scanner and the public leaderboard. mcpscanner/cli publishes its scoring formula in the README.
+
+**Which scanner has a GitHub Action?**
+
+patchbay ships an official GitHub Action. mcpscanner/cli's docs do not list an official Action as of this writing; it can be wrapped in a workflow manually.
+
+**Does mcpscanner/cli have a public leaderboard?**
+
+No. patchbay is the only MCP scanner we found with a public leaderboard of MCP servers.
+
+**What is the FP rate on patchbay?**
+
+Measured 21.6% on a cold-outreach batch in November 2026. Triggered a scanner-FP-cleanup week with canonical scoring normalization, WAF-detected signal routing, SECRET-002 2-tier severity, and reachable=false short-circuit. Follow-up on 100 hosts in December 2026 measured 50.8% isolated FP suppression on AUTH checks, 94% on AUTH-005. FPs are an engineered-down problem. We publish our cleanup work.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- mcpscanner/cli on GitHub: https://github.com/mcpscanner/cli
+- mcpscanner.dev: https://mcpscanner.dev

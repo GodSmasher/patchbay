@@ -1,0 +1,111 @@
+---
+title: "patchbay vs Snyk's MCP integration"
+date: "2027-01-06"
+summary: "Snyk exposes its existing SAST, SCA, and IaC scanners through an MCP server so agents can trigger Snyk scans on the code they are about to ship. patchbay scans MCP servers themselves. Different problems, run both."
+draft: false
+author: patchbay
+competitor:
+  name: "Snyk"
+  url: "https://snyk.io/platform/"
+---
+
+## TL;DR
+
+Snyk and patchbay look adjacent because both show up under "MCP security," but they solve different problems.
+
+Snyk is the AI security company. Its platform scans application code (Snyk Code, SAST), dependencies (Snyk Open Source, SCA), infrastructure definitions (Snyk IaC), containers, APIs and secrets. In the agent era, Snyk exposes this scanning through an MCP server so an AI coding agent can call Snyk tools directly on the repository it is modifying, and through the Evo product family (Evo Agentic Development Security, Evo Agentic AppSec, Evo AI-SPM) aimed at securing the software agents produce.
+
+patchbay scans MCP servers. An MCP server is the thing an agent calls to reach tools, resources, and prompts, and the OAuth posture, tool definitions, session handling, and transport headers of that server have their own attack surface.
+
+They are complements, not substitutes. Snyk tells you whether the code your agent writes is safe to ship. patchbay tells you whether the MCP server your agent is talking to is safe to trust. Teams shipping MCP servers should run both.
+
+| Capability | patchbay | Snyk |
+|------------|----------|------|
+| License | MIT | Commercial |
+| Scan target | The MCP server (OAuth, tools, transport, manifest) | The codebase (SAST, SCA, IaC, containers, secrets) + agentic-development risk via Evo |
+| MCP integration | patchbay itself is an MCP scanner with a CLI, GitHub Action, and hosted continuous version | Snyk ships an MCP server so agents can invoke Snyk scans on the code they write |
+| OAuth 2.1 RFC depth | RFC 9728 PRM, 7636 PKCE, 8707 Resource Indicators, 9207 iss + custom headers | Not applicable (Snyk scans the application, not the MCP server) |
+| SARIF output | Yes | Yes |
+| GitHub Action | Yes | Yes |
+| Public leaderboard of MCP servers | Yes, weekly rescans | No (Snyk's leaderboards cover packages, not MCP servers) |
+| Pricing | CLI free, hosted continuous launching 01.01.2027 | Free tier + Team + Enterprise, see snyk.io/plans |
+
+## When Snyk fits
+
+**You ship a codebase, MCP or not, and you want SAST, SCA, IaC, and container scanning in one platform.**
+
+Snyk covers application security end to end. If you already run (or need) Snyk Code, Snyk Open Source, Snyk IaC, and Snyk Container, consolidating on one vendor removes the triage overhead of stitching multiple scanners together.
+
+**Your AI coding agent writes most of the code now, and you need the agent to respect security findings as it writes.**
+
+Snyk's MCP integration lets an agent call Snyk scans at the point the agent is generating or modifying code, not only at merge time. The Evo product line is built around this motion. If your team's main shift is "humans review less code, agents write more code," that is the problem Snyk is positioning hardest for.
+
+**You want procurement-ready vendor backing.**
+
+Snyk is a named security vendor with existing enterprise agreements, SOC 2, pen-test attestations, and the kind of procurement paperwork that security review teams expect. For enterprise purchase, that path is shorter than adopting an independent open-source scanner.
+
+## When patchbay fits
+
+**You ship or run MCP servers and want them audited specifically for MCP-protocol risk.**
+
+patchbay checks things Snyk does not and would not: whether the server's RFC 9728 Protected Resource Metadata document lines up with the WWW-Authenticate challenge, whether PKCE S256 is enforced on the authorization endpoint, whether tool manifests have drifted since the last audit, whether the server leaks sessions cross-client (CVE-2026-25536, CVE-2026-52869). These are MCP-protocol-level posture checks, not application-level SAST findings.
+
+**You want public accountability for how MCP servers grade.**
+
+patchbay publishes a public leaderboard of every public MCP server in the registry, rescans weekly, and grades them A to F with the full findings list. Scoring code is shared between scanner and leaderboard, so a fresh scan matches the public grade. Snyk does not publish a public grading of MCP servers.
+
+**You want MIT licensing and a CLI you can run locally without an account.**
+
+patchbay's CLI is MIT and free. `npx @patchbay-nebius/audit-core <url>` runs a full audit from any laptop with no login. Snyk requires a Snyk account (free tier available) and the Snyk CLI is commercial.
+
+## Where they overlap
+
+Both emit SARIF so findings land in GitHub's Security tab or any SAST aggregator. Both offer a GitHub Action. Both have documented their stance on how AI-era development changes the security program.
+
+The overlap stops at output format. The engines look at completely different targets.
+
+## Combined usage
+
+A realistic MCP-server team stack:
+
+1. Snyk Code on every PR to catch SAST issues in the server's own handler code.
+2. Snyk Open Source on the server's `package.json` or `pyproject.toml` to catch vulnerable dependencies.
+3. patchbay (CLI or GitHub Action) on the running server to catch MCP-protocol posture issues (OAuth RFCs, tool poisoning, session handling, transport headers).
+
+If your team already runs Snyk, adding patchbay is additive, not competitive. If you are picking one scanner for a repo that happens to ship an MCP server, pick the one whose question you need answered first: "is the code I wrote safe to ship?" or "is the MCP interface I expose safe to trust?"
+
+## Honest on patchbay's limitations
+
+- patchbay does not do SAST or SCA on the server's handler code. Snyk Code and Snyk Open Source cover that. If you need both, run both.
+- patchbay does not scan infrastructure definitions or containers.
+- patchbay had a measured 21.6% false-positive rate on a cold-outreach batch in November 2026, which triggered a scanner-FP-cleanup week and canonical scoring normalization across scanner and leaderboard. A follow-up measurement on 100 hosts showed 50.8% isolated FP suppression on AUTH checks and 94% on AUTH-005 specifically. FPs are an engineered-down problem, not a solved one.
+
+## FAQ
+
+**Is Snyk free?**
+
+Snyk has a free tier with limited private-test allotment and paid Team and Enterprise tiers. See snyk.io/plans for the current numbers. patchbay's CLI is MIT and free; the hosted continuous version launches 01.01.2027 with a Founding-100 tier.
+
+**Does Snyk scan MCP servers the way patchbay does?**
+
+Not as a protocol-level audit. Snyk Code analyses the server's source code for SAST issues. Snyk Open Source checks the server's dependencies. Neither validates OAuth 2.1 RFC conformance, tool poisoning signals, session binding, or the posture of the MCP endpoint itself.
+
+**Can I run patchbay and Snyk in the same CI?**
+
+Yes. Both emit SARIF. GitHub Advanced Security consumes both. Different scanners catch different issues: pattern SAST misses MCP-protocol drift; RFC-depth checks miss code-level buffer handling.
+
+**Which should I start with for an MCP server?**
+
+If your main risk is the MCP interface (public server, OAuth, third-party clients), patchbay first. If your main risk is the handler code and its dependencies, Snyk first. Most mature MCP teams end up running both.
+
+**Does Snyk emit an A to F grade on MCP servers?**
+
+Snyk emits severity-level findings on code, not a grade on an MCP server endpoint. patchbay publishes the only A-to-F MCP server leaderboard we are aware of as of December 2026.
+
+## Links
+
+- patchbay: https://patchbay-mcp.dev
+- patchbay on GitHub: https://github.com/GodSmasher/patchbay
+- Snyk platform: https://snyk.io/platform/
+- Snyk Evo (agentic-era product line): https://snyk.io/evo/
+- Snyk docs: https://docs.snyk.io
