@@ -278,6 +278,33 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     if (detectWafChallenge(headers, initRes.status)) probe.wafChallenge = true
   }
 
+  // Secondary browser-style HEAD probe for HEADERS-001. The MCP-endpoint
+  // POST probe above often lands on a JSON / 401 / 405 response that does
+  // NOT carry the host's HTML security headers. Many operators set
+  // HSTS/XFO/XCTO only on the HTML root, not on JSON API endpoints, and
+  // HEADERS-001.1/.3/.5 would false-positive without this second look.
+  // Target is the host's root path with a Chrome UA and plain HTML
+  // Accept. Best-effort: errors are swallowed because the main probe
+  // above is the authoritative one.
+  try {
+    const hostRoot = new URL('/', url).toString()
+    const bres = await f(hostRoot, {
+      method: 'HEAD',
+      redirect: 'manual',
+      headers: {
+        'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const bh: Record<string, string> = {}
+    bres.headers.forEach((value, key) => { bh[key.toLowerCase()] = value })
+    probe.hostResponseHeaders = bh
+  } catch {
+    // ignore — HEADERS-001 falls back to responseHeaders only
+  }
+
   if (!endpoint) {
     for (const candidate of candidates) {
       const res = await getEventStream(candidate)

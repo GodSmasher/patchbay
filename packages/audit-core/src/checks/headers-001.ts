@@ -121,7 +121,16 @@ export const headers001: Check = {
       ]
     }
 
-    const h = r.responseHeaders
+    // Union the MCP-endpoint response headers with the browser-style HEAD
+    // probe headers against the host root. Security headers are host-level
+    // (TLS layer for HSTS, origin-wide for X-Frame-Options and X-Content-
+    // Type-Options), not path-specific. Many operators set them only on
+    // the HTML root; the MCP endpoint's JSON/401/405 response misses them.
+    // If a header appears in either probe, treat it as present. Scanner's
+    // probe wins on conflicting values (operator actively set that path).
+    // Added 2026-12-03 to close the 4-7% FP rate on HEADERS-001.1/.3
+    // measured against the F+D leaderboard cohort.
+    const h: Record<string, string> = { ...(r.hostResponseHeaders ?? {}), ...r.responseHeaders }
     const findings: SubFinding[] = []
 
     // .1 / .2 X-Frame-Options value validation. A frame-ancestors
