@@ -1,4 +1,4 @@
-import type { Check, CheckOutput } from '../types'
+import type { Check, CheckOutput, Confidence, Severity, ShellExecCallSite } from '../types'
 
 /**
  * Methodology metadata — read by scripts/generate-methodology-matrix.mjs
@@ -8,27 +8,42 @@ import type { Check, CheckOutput } from '../types'
 export const METADATA = {
   id: 'SRC-SHELL-001',
   category: 'Code',
-  primarySource: 'OWASP ASVS V5 Validation, OWASP Top 10 LLM07 System Prompt Leakage + general command-injection posture',
-  confidence: 'HIGH',
+  // CWE-78 is the right pin (OS command injection). The earlier "OWASP
+  // LLM07 System Prompt Leakage" cite from v0.14 was wrong (that item
+  // covers prompt leakage, not command injection). ASVS V5.3.4 is the
+  // shell-metacharacter validation requirement.
+  primarySource: 'CWE-78 Improper Neutralization of Special Elements used in an OS Command + OWASP ASVS V5.3.4',
+  confidence: 'VARIABLE',
   published: true,
 } as const
 
 /**
- * SRC-SHELL-001: MCP tool handler builds a shell command from an
- * argument-derived identifier.
+ * SRC-SHELL-001: source code passes argument-derived data into a shell
+ * sink (exec / spawn with shell / subprocess.run with shell=True /
+ * os.system / asyncio.create_subprocess_shell / eval / new Function).
  *
  * Only fires on `kind: 'directory'` targets — the hosted repo-scan.
- * Reads probe.directory.shellExecCallSites, which the probe populates
- * from a small set of conservative regex detectors (see
- * packages/audit-core/src/probe/directory.ts): the probe only captures
- * sites where the shell string is either a template literal / f-string
- * with an interpolation or a string concatenation. A fully static
- * command string is never captured, so does not fire.
+ * Reads probe.directory.shellExecCallSites. Each site carries:
+ *   - area: 'handler' | 'build' | 'test' | 'other'
+ *   - hasHandlerContextInFile: boolean (file registers an MCP tool)
+ *   - firstArgKind: 'literal' | 'dynamic'
+ *   - hasSanitizer: shlex.quote / shell-quote / Number() etc. wraps it
+ *   - allTaintSources: every interpolated identifier
  *
- * Severity: critical by default. Downgraded to medium if `taintSource`
- * looks like a module-level constant (ALL_CAPS or ending in `_PATH` /
- * `_BIN` / `_CMD`), which are typically bootstrap paths resolved at
- * import time rather than request arguments.
+ * Severity decision:
+ *   critical  handler context + dynamic + no sanitizer + any taint source
+ *             is non-constant
+ *   high      area 'other' with handler context in the file but site is
+ *             outside the handler's file, OR sanitizer present (sanitiser
+ *             bypasses are a real class, keep it loud)
+ *   medium    area 'other' with no handler context, dynamic, no sanitizer
+ *   low       area 'build' or site is downgraded (every taint source is a
+ *             module-level constant, or hasSanitizer)
+ *   info      area 'test' (slipped through the walker's exclusion)
+ *
+ * One aggregated finding per file. Snippets of the first 3 sites are
+ * included in the evidence, remaining sites listed as "+ N more" so we
+ * don't flood a mono-repo with dozens of findings on one file.
  */
 export const srcShell001: Check = {
   id: 'SRC-SHELL-001',
@@ -39,45 +54,154 @@ export const srcShell001: Check = {
     const sites = snapshot.directory?.shellExecCallSites ?? []
     if (sites.length === 0) return []
 
-    return sites.map((site) => {
-      const downgrade = site.taintSource ? isLikelyConstant(site.taintSource) : false
-      const severity: CheckOutput['severity'] = downgrade ? 'medium' : 'critical'
-      const taintLabel = site.taintSource ? `\`${site.taintSource}\`` : 'a dynamic identifier'
-      return {
+    const byFile = new Map<string, ShellExecCallSite[]>()
+    for (const s of sites) {
+      const arr = byFile.get(s.path) ?? []
+      arr.push(s)
+      byFile.set(s.path, arr)
+    }
+
+    const out: CheckOutput[] = []
+    for (const [path, group] of byFile) {
+      const top = classify(group)
+      if (!top) continue
+      const anchor = group[0]!
+      const snippetList = group
+        .slice(0, 3)
+        .map((s) => `line ${s.line}: ${s.snippet}`)
+        .join('\n')
+      const moreNote = group.length > 3 ? `\n(+ ${group.length - 3} more sites in this file)` : ''
+      const taintNames = Array.from(
+        new Set(group.flatMap((s) => s.allTaintSources ?? (s.taintSource ? [s.taintSource] : []))),
+      )
+      const taintLabel = taintNames.length > 0 ? taintNames.map((n) => `\`${n}\``).join(', ') : 'a dynamic value'
+      const context =
+        anchor.area === 'handler'
+          ? 'Inside an MCP tool / resource / prompt handler, the call-site'
+          : anchor.hasHandlerContextInFile
+            ? "In a file that registers MCP handlers, the call-site"
+            : anchor.area === 'build'
+              ? 'In a build / release / install script, the call-site'
+              : 'The call-site'
+      const sanitizerNote = top.hasSanitizer
+        ? ' A sanitiser (e.g. `shlex.quote` / `shell-quote`) was detected; sanitiser bypasses still exist, so the finding is retained at reduced severity.'
+        : ''
+      const kindNote = kindLabel(anchor.kind)
+      out.push({
         id: 'SRC-SHELL-001',
-        severity,
-        confidence: 'high' as const,
-        title: `${kindLabel(site.kind)} at ${site.path}:${site.line}`,
-        evidence: `The call-site builds its shell string from ${taintLabel}. If ${taintLabel} is reachable from an MCP tool argument (tools/call params), an attacker who can invoke the tool runs arbitrary commands with the server's privileges. Snippet: ${site.snippet}`,
-        fix: toolFix(site.kind),
+        severity: top.severity,
+        confidence: top.confidence,
+        title: `${kindNote} in ${path} (${group.length} site${group.length === 1 ? '' : 's'})`,
+        evidence:
+          `${context} builds its argument from ${taintLabel}. ` +
+          `If that value is reachable from an MCP tool argument (tools/call params), ` +
+          `an attacker who can invoke the tool runs arbitrary commands with the server's privileges.${sanitizerNote} ` +
+          `Snippets:\n${snippetList}${moreNote}`,
+        fix: toolFix(anchor.kind),
         docsUrl: 'https://patchbay-mcp.dev/docs/src-shell-001',
-      }
-    })
+      })
+    }
+    return out
   },
 }
 
+interface Verdict {
+  severity: Severity
+  confidence: Confidence
+  hasSanitizer: boolean
+}
+
+/**
+ * Returns the worst site's verdict for the file. A single critical site
+ * elevates the whole file's finding. Returns null if every site is
+ * suppressed (all-literal or all-test-path).
+ */
+function classify(sites: ShellExecCallSite[]): Verdict | null {
+  let worst: Verdict | null = null
+  for (const s of sites) {
+    const v = classifyOne(s)
+    if (!v) continue
+    if (!worst || severityOrder(v.severity) > severityOrder(worst.severity)) worst = v
+  }
+  return worst
+}
+
+function classifyOne(s: ShellExecCallSite): Verdict | null {
+  // Literal first arg is never an injection sink.
+  if (s.firstArgKind === 'literal') return null
+  // Test paths: slipped through the walker; drop to info only.
+  if (s.area === 'test') {
+    return { severity: 'info', confidence: 'low', hasSanitizer: !!s.hasSanitizer }
+  }
+  // Build / release scripts: real but low priority; owner owns the repo.
+  if (s.area === 'build') {
+    return { severity: 'low', confidence: 'medium', hasSanitizer: !!s.hasSanitizer }
+  }
+
+  const allConst = allTaintsAreConstant(s)
+  const sanitised = !!s.hasSanitizer
+
+  if (s.area === 'handler') {
+    if (sanitised) return { severity: 'high', confidence: 'medium', hasSanitizer: true }
+    if (allConst) return { severity: 'low', confidence: 'medium', hasSanitizer: false }
+    return { severity: 'critical', confidence: 'high', hasSanitizer: false }
+  }
+  // area === 'other'
+  if (s.hasHandlerContextInFile) {
+    if (sanitised) return { severity: 'high', confidence: 'medium', hasSanitizer: true }
+    if (allConst) return { severity: 'low', confidence: 'medium', hasSanitizer: false }
+    return { severity: 'high', confidence: 'medium', hasSanitizer: false }
+  }
+  if (sanitised) return { severity: 'medium', confidence: 'low', hasSanitizer: true }
+  if (allConst) return { severity: 'info', confidence: 'low', hasSanitizer: false }
+  return { severity: 'medium', confidence: 'low', hasSanitizer: false }
+}
+
+function allTaintsAreConstant(s: ShellExecCallSite): boolean {
+  const sources = s.allTaintSources ?? (s.taintSource ? [s.taintSource] : [])
+  if (sources.length === 0) return false
+  return sources.every(isLikelyConstant)
+}
+
+/**
+ * Returns true when `id` names something resolvable at import time, not
+ * from a request argument. `.` member access is excluded — `JSON.stringify`
+ * is a call, not a constant; `args.FILE_PATH` is a request-time member
+ * access, not a module constant, even if the segment ends in `_PATH`.
+ */
 function isLikelyConstant(id: string): boolean {
-  if (/^[A-Z][A-Z0-9_]+$/.test(id)) return true
-  return /(_PATH|_BIN|_CMD|_EXECUTABLE)$/.test(id)
+  if (id.includes('.')) return false
+  if (['JSON', 'Math', 'URL', 'Date', 'Array', 'Object', 'Buffer'].includes(id)) return false
+  if (/^[A-Z][A-Z0-9_]+$/.test(id) && id.length >= 3) return true
+  return /(?:_PATH|_BIN|_CMD|_EXECUTABLE|_DIR|_FILE|_SCRIPT)$/.test(id)
 }
 
-function kindLabel(kind: NonNullable<ReturnType<typeof detectKind>>): string {
+function severityOrder(s: Severity): number {
+  return { critical: 5, high: 4, medium: 3, low: 2, info: 1 }[s]
+}
+
+function kindLabel(kind: ShellExecCallSite['kind']): string {
   switch (kind) {
-    case 'js-exec': return 'child_process.exec with interpolated argument'
-    case 'js-spawn-shell': return 'spawn with shell:true and interpolated argument'
-    case 'py-subprocess': return 'subprocess.run with shell=True and interpolated argument'
-    case 'py-os-system': return 'os.system with interpolated argument'
+    case 'js-exec': return 'child_process.exec'
+    case 'js-spawn-shell': return 'spawn with shell'
+    case 'js-exec-async': return 'execa / shelljs shell call'
+    case 'js-eval': return 'eval / Function constructor'
+    case 'py-subprocess': return 'subprocess with shell'
+    case 'py-asyncio-shell': return 'asyncio.create_subprocess_shell'
+    case 'py-os-system': return 'os.system / os.popen'
+    case 'py-pty-spawn': return 'pty.spawn'
   }
 }
 
-type SiteKind = 'js-exec' | 'js-spawn-shell' | 'py-subprocess' | 'py-os-system'
-function detectKind(k: string): SiteKind {
-  return k as SiteKind
-}
-
-function toolFix(kind: SiteKind): string {
-  if (kind === 'js-exec' || kind === 'js-spawn-shell') {
-    return 'Use `execFile` with the binary name as the first argument and the untrusted values as discrete array elements. Never pass tool arguments through the shell. If a shell is unavoidable (pipes, redirects), escape every interpolated value with `shell-quote` or an equivalent, and validate against a strict allow-list first.'
+function toolFix(kind: ShellExecCallSite['kind']): string {
+  if (kind === 'js-exec' || kind === 'js-spawn-shell' || kind === 'js-exec-async') {
+    return 'Switch to an argv-list API (`child_process.spawn` or `execFile` with the binary name first and arguments as discrete array elements). Do not pass tool arguments through a shell. If a shell is unavoidable (pipes, redirects), escape every interpolated value with `shell-quote` or `shellescape` and validate against a strict allow-list first.'
   }
-  return 'Pass the command as a list and leave `shell=False` (the default). Example: `subprocess.run(["git", "checkout", branch], check=True)`. If a shell is unavoidable, use `shlex.quote` on every interpolated value and validate against a strict allow-list first.'
+  if (kind === 'js-eval') {
+    return 'Do not evaluate strings built from tool arguments. Replace `eval` / `new Function` with a parsed grammar or a strict allow-listed operation map.'
+  }
+  if (kind === 'py-pty-spawn') {
+    return 'Avoid `pty.spawn` for tool arguments; use `subprocess.run([...])` with an argv list and no shell.'
+  }
+  return 'Pass the command as a list and leave `shell=False` (the default): `subprocess.run(["git", "checkout", branch], check=True)`. For `asyncio`, use `asyncio.create_subprocess_exec(*argv)` instead of `_subprocess_shell`. If a shell is unavoidable, use `shlex.quote` on every interpolated value and validate against a strict allow-list first.'
 }

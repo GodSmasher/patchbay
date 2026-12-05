@@ -261,7 +261,7 @@ Currently tracked:
   - CVE-2026-25536: MCP TypeScript SDK 1.10.0–1.25.3 — a reused McpServer + StreamableHTTPServerTransport leaks responses cross-client.
 
 Confidence is medium because version strings are self-reported — an operator that patched behind their reverse proxy without updating headers will show a false positive.`,
-    howToFix: `Upgrade to the fixed version listed in the finding (mcp >= 1.27.2 for Python, @modelcontextprotocol/sdk >= 1.25.4 for TypeScript). If upgrading in place is not possible immediately, front the server with a reverse proxy that enforces per-principal session isolation. Also strip the SDK version from your \`Server\` header if you don't want it to show up in scans at all — but note that fixing the bug is cheaper than hiding the string.`,
+    howToFix: `Upgrade to the fixed version listed in the finding (mcp >= 1.27.2 for Python, @modelcontextprotocol/sdk >= 1.26.0 for TypeScript). If upgrading in place is not possible immediately, front the server with a reverse proxy that enforces per-principal session isolation. Also strip the SDK version from your \`Server\` header if you don't want it to show up in scans at all; fixing the bug is cheaper than hiding the string.`,
   },
   {
     id: 'audience-002',
