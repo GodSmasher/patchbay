@@ -96,6 +96,13 @@ export async function claimSpot(input: {
   return { claim, isNew: true }
 }
 
+/** The claim for this email, if they signed up on /early-access. */
+export async function getClaim(email: string): Promise<FoundingClaim | null> {
+  const e = norm(email)
+  if (kvAvailable()) return (await kv.get<FoundingClaim>(claimKey(e))) ?? null
+  return memClaims.get(e) ?? null
+}
+
 /** Sign-ups per ?ref= tag. Admin only (see /api/founding). */
 export async function refBreakdown(): Promise<Record<string, number>> {
   if (kvAvailable()) {
