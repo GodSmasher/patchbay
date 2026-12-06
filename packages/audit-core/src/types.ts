@@ -379,6 +379,46 @@ export interface ManifestDelta {
   firstSeen: string
 }
 
+/**
+ * One unique secret found in git history. Deduped by (pattern, match),
+ * so the same key committed and then deleted in a later commit is one
+ * hit, not two.
+ */
+export interface GitHistorySecretHit {
+  pattern: string
+  /** Redacted sample: first 8 chars + length suffix (never the full match). */
+  sample: string
+  /** The commit that first added this value. */
+  firstCommit: string
+  firstAuthor: string
+  firstDate: string
+  firstSubject: string
+  /** The newest commit that still touches it (for narrowing the exposure window). */
+  lastCommit: string
+  lastDate: string
+  /** Any path the pattern was seen on in a commit diff. */
+  path: string
+  /** Number of commits in the walked range that touched this value. */
+  commitCount: number
+  /**
+   * True when the same (pattern, match) also appears in the working
+   * tree's current `secretHits`. The check routes a HEAD-reachable
+   * secret to `critical` and a history-only one to `high`.
+   */
+  stillPresentInHead: boolean
+}
+
+export interface GitHistoryScanInfo {
+  /** Commits actually walked (capped by `maxCommits`). */
+  commitsWalked: number
+  /** Bytes of `git log -p` output read before the buffer cap. */
+  bytesScanned: number
+  /** True when the output hit the buffer cap or the commit cap. */
+  truncated: boolean
+  /** Why the scan ran, or ran only partially. */
+  note?: string
+}
+
 export interface DirectoryProbe {
   root: string
   files: Array<{ path: string; snippet?: string }>
@@ -389,6 +429,23 @@ export interface DirectoryProbe {
   scopeManifest?: Record<string, string[]>
   shellExecCallSites?: ShellExecCallSite[]
   dependencyManifests?: DependencyManifest[]
+  /**
+   * Secrets found by walking git log -p across the last N commits — i.e.
+   * secrets that were committed and may still be reachable in history
+   * even if a later commit removed them from the working tree.
+   *
+   * Only populated when the root contains a `.git/` directory and the
+   * `git` CLI is on PATH. When undefined the probe either skipped the
+   * scan or git was unavailable; the check knows the difference from
+   * `gitHistoryScan`.
+   */
+  gitHistorySecretHits?: GitHistorySecretHit[]
+  /**
+   * Summary of the git-history scan: how many commits were walked, how
+   * many diff bytes were scanned, whether the budget was hit. Undefined
+   * when the scan was skipped (no `.git/` or no git CLI).
+   */
+  gitHistoryScan?: GitHistoryScanInfo
   /**
    * True when the walk hit `maxFiles` before finishing. Surfaces as a
    * PROBE finding so a scan on a large repo cannot be misread as "clean"

@@ -3,28 +3,8 @@ import { extname, join, relative, resolve, basename } from 'node:path'
 import type { DependencyManifest, DirectoryProbe, ShellExecCallSite, TargetSnapshot } from '../types'
 import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
-
-// Tightened secret detectors (unchanged from v0.14).
-// Real OpenAI keys are `sk-<48 chars of base62>` or `sk-proj-<base62>`;
-// they NEVER contain hyphens or underscores in the secret portion. The
-// old `/\bsk-[A-Za-z0-9_-]{20,}\b/g` happily matched product URL slugs
-// like `sk-ct-sys-9222976908814636794` and variable names like
-// `sk-live-secret-material`. Tighten to no-dash body, 40+ chars.
-const SECRET_PATTERNS: Array<{ name: string; re: RegExp }> = [
-  { name: 'openai-key', re: /\bsk-(?:proj-)?[A-Za-z0-9]{40,}\b/g },
-  { name: 'aws-access-key', re: /\bAKIA[0-9A-Z]{16}\b/g },
-  { name: 'github-token', re: /\bghp_[A-Za-z0-9]{30,}\b/g },
-  { name: 'slack-bot-token', re: /\bxoxb-\d{10,}-\d{10,}-[A-Za-z0-9]{20,}\b/g },
-  { name: 'generic-hex-secret', re: /(?:key|token|secret|password)\s*[:=]\s*['"][A-Fa-f0-9]{32,}['"]/g },
-]
-
-const EXAMPLE_PATTERNS = [
-  /example/i, /sample/i, /dummy/i, /placeholder/i,
-  /your[-_][a-z0-9_-]*(key|token|secret)/i,
-  /xxxx|xxxxxx|aaaaaa|bbbbbb|000000/i, /test[-_]?(key|token)/i, /fake[-_]?/i,
-  /fixture/i, /mock/i, /must[-_]?not[-_]?surface/i,
-  /^sk-(xxx|example|test|dummy|aaaa)/i,
-]
+import { EXAMPLE_PATTERNS, SECRET_PATTERNS } from './secret-patterns'
+import { scanGitHistory } from './git-history'
 
 const SOURCE_EXT = new Set([
   '.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx',
@@ -86,6 +66,13 @@ function isTestPath(rel: string): boolean {
 export interface DirectoryProbeOptions {
   maxFiles?: number
   maxBytesPerFile?: number
+  /**
+   * When true, skip the git-history scan even if `.git/` is present.
+   * The hosted repo-scan path (tarball) never has `.git/`, so the scan
+   * silently skips there anyway; this flag is for the self-scan and CLI
+   * callers that want a fast run without rewalking log history.
+   */
+  skipGitHistory?: boolean
 }
 
 export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): TargetSnapshot {
@@ -298,6 +285,35 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
       }
     } catch {
       // not present or unreadable; try next
+    }
+  }
+
+  // Git-history secret scan. Only runs when `.git/` is present and the
+  // `git` binary is on PATH — callers scanning a tarball or a skeleton
+  // directory get undefined here, and SRC-GIT-SECRET-001 doesn't fire.
+  if (!opts.skipGitHistory) {
+    const gh = scanGitHistory(rootAbs)
+    if (gh) {
+      // Cross-reference with current-tree secretHits so a hit that is
+      // still in HEAD is marked for the check to route to critical.
+      const headKeys = new Set<string>()
+      for (const h of probe.secretHits) {
+        headKeys.add(`${h.pattern}::${h.match}`)
+      }
+      for (const hit of gh.hits) {
+        // Rebuild the lookup key from the redacted sample's inverse: we
+        // kept the raw match in `path+pattern` form only inside the
+        // probe. Using the prefix of the sample and pattern is a loose
+        // match; close enough for routing severity.
+        for (const h of probe.secretHits) {
+          if (h.pattern === hit.pattern && hit.sample.startsWith(h.match.slice(0, 8))) {
+            hit.stillPresentInHead = true
+            break
+          }
+        }
+      }
+      probe.gitHistorySecretHits = gh.hits
+      probe.gitHistoryScan = gh.info
     }
   }
 

@@ -321,6 +321,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Open the manifest file at the reported path (`package.json`, `pyproject.toml`, `requirements*.txt`). If the finding names a lockfile-resolved version, inspect the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`) to confirm the version is inside the CVE\'s vulnerable range. If only the declared spec is named, no lockfile was found next to the manifest; a fresh install could resolve the range to a patched version.',
     remediation: 'Upgrade the named dependency to the patched release named in the fix field, lockfile included (run `npm install` / `uv lock --upgrade-package <name>` / `poetry update <name>`). For long-lived deployments, add a CI check that rejects a resolved version inside the vulnerable range on every dependency update.',
   },
+  'SRC-GIT-SECRET-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'Clone the repository. Run `git log --all -p -S <pattern>` for the pattern named in the finding (openai-key / aws-access-key / github-token / slack-bot-token / generic-hex-secret). Confirm the match against the redacted sample (first 8 chars + length) in the evidence block. The commit SHA, author and date in the evidence identify the commit that introduced it; if the "still present in HEAD" status is set, the value is also live in the current working tree.',
+    remediation: 'Rotate the credential at the provider FIRST (anyone with a past clone still has the key; deletion later does not retroactively revoke it). Then remove the value from the working tree AND rewrite history with `git filter-repo --invert-paths --path <file>` or `java -jar bfg.jar --replace-text <patterns-file>`, followed by a force-push and a note to every past collaborator that they must re-clone. If the secret is only in history (not HEAD), the rotate step is non-negotiable, but the history rewrite becomes optional against a private repo whose collaborator set you trust.',
+  },
 
   // ===== META =====
   'PROBE-001': {
