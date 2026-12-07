@@ -440,17 +440,20 @@ describe('probeDirectory', () => {
       '}',
     ].join('\n')
 
-    // SECRET-001 FP relief: these are ROOT-level corpus layouts only.
+    // SECRET-001 FP relief: these are ROOT-level corpus layouts AND
+    // the filename itself looks like a scanner fixture (contains one
+    // of positive/negative/corpus/golden/fixture/sample/snapshot/baseline).
+    // Both conditions must hold — Fable round-3 narrowing.
     for (const sub of [
       'bench/validation/SECRET-001/positive-corpus.json',
       'bench/positive.json',
       'benchmarks/golden/fixtures.json',
-      'corpus/leaks.json',
+      'corpus/samples.json',
       'corpora/samples.ts',
-      'golden/known.json',
+      'golden/baseline.json',
       'validation/positive.ts',
     ]) {
-      it(`skips SECRET-001 inside root-level corpus path: ${sub}`, () => {
+      it(`skips SECRET-001 inside root-level corpus path with fixture-named file: ${sub}`, () => {
         const root = mkdir()
         const parts = sub.split('/')
         const dir = parts.slice(0, -1).join('/')
@@ -458,6 +461,27 @@ describe('probeDirectory', () => {
         writeFileSync(join(root, sub), `{"name": "k", "content": "${fixtureKey}"}\n`)
         const snap = probeDirectory(root)
         expect(snap.directory!.secretHits).toEqual([])
+      })
+    }
+
+    // Fable round-3 A1 narrowing: a non-fixture-named file inside a
+    // root corpus dir (e.g. `validation/.env`, `bench/config.yaml`,
+    // `golden/creds.json`) is NOT exempt — a hostile or careless repo
+    // cannot park a live key under `validation/` to evade the scan.
+    for (const sub of [
+      'validation/.env',
+      'bench/config.yaml',
+      'golden/creds.json',
+      'corpus/debug.ts',
+    ]) {
+      it(`STILL fires SECRET-001 inside root corpus path with non-fixture filename: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        const dir = parts.slice(0, -1).join('/')
+        if (dir) mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, sub), `key=${fixtureKey}\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
       })
     }
 
