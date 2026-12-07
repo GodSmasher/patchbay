@@ -83,6 +83,36 @@ function isTestPath(rel: string): boolean {
   return TEST_PATH_PATTERNS.some((re) => re.test(rel))
 }
 
+/**
+ * Scanner-corpus layouts: a detector's positive / negative / golden
+ * training files hold synthetic shaped-like-real inputs that must not
+ * surface as SECRET-001 findings (e.g. `sk-ABCDEF...` dummy keys in
+ * bench/validation/SECRET-001/positive-corpus.json).
+ *
+ * DIFFERENT from TEST_PATH_PATTERNS on purpose. Fable review dec-2026
+ * rounds 2 and 3:
+ * (1) patterns are **root-anchored**, so `src/validation/auth.ts` and
+ *     `src/nltk_client/corpora/loader.py` still run every check; only
+ *     repo-root `bench/`, `corpus/`, `golden/`, `validation/` qualify.
+ * (2) matching this does **not** silence SRC-SHELL-001 — only
+ *     SECRET-001. The shell-sink gate remains TEST_PATH_PATTERNS alone.
+ * (3) the filename ITSELF must also look like a fixture:
+ *     `positive-corpus.json`, `negative-corpus.yaml`, `golden.json`,
+ *     `fixture-snapshots.json`, `sample-input.txt`. A `validation/.env`
+ *     or `bench/config.yaml` with a real token is NOT exempted — a
+ *     hostile or careless repo cannot park a live key under
+ *     `validation/` to evade the scan.
+ */
+const CORPUS_PATH_PATTERNS: RegExp[] = [
+  /^(bench(?:marks?)?|corpus|corpora|golden|validation)([\\/])/i,
+]
+const CORPUS_FIXTURE_FILENAME_RE = /(?:^|[\\\/_.-])(?:positive|negative|corpus|corpora|golden|fixture|sample|snapshot|baseline)(?:[^\\\/]*)$/i
+
+function isCorpusPath(rel: string): boolean {
+  if (!CORPUS_PATH_PATTERNS.some((re) => re.test(rel))) return false
+  return CORPUS_FIXTURE_FILENAME_RE.test(rel)
+}
+
 export interface DirectoryProbeOptions {
   maxFiles?: number
   maxBytesPerFile?: number
@@ -211,7 +241,8 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
     }
 
     const isTest = isTestPath(rel)
-    if (!isTest) {
+    const isCorpus = isCorpusPath(rel)
+    if (!isTest && !isCorpus) {
       for (const { name: pname, re } of SECRET_PATTERNS) {
         re.lastIndex = 0
         let m: RegExpExecArray | null

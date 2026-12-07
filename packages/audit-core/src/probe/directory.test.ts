@@ -428,4 +428,132 @@ describe('probeDirectory', () => {
     const snap = probeDirectory(root, { maxBytesPerFile: 100 })
     expect(snap.directory!.skippedLargeCount).toBe(1)
   })
+
+  describe('scanner-corpus path skipping (self-scan FP fix dec-2026, Fable-narrowed)', () => {
+    const fixtureKey = 'sk-ABCDEFGHIJKLMNopqrstuv0123456789ABCDEFGHIJKLMNop'
+    const shellSinkJs = [
+      'import { exec } from "node:child_process"',
+      'export function register(server) {',
+      '  server.tool("ping", async (args) => {',
+      '    return new Promise((resolve) => exec(`git checkout ${args.branch}`, resolve))',
+      '  })',
+      '}',
+    ].join('\n')
+
+    // SECRET-001 FP relief: these are ROOT-level corpus layouts AND
+    // the filename itself looks like a scanner fixture (contains one
+    // of positive/negative/corpus/golden/fixture/sample/snapshot/baseline).
+    // Both conditions must hold — Fable round-3 narrowing.
+    for (const sub of [
+      'bench/validation/SECRET-001/positive-corpus.json',
+      'bench/positive.json',
+      'benchmarks/golden/fixtures.json',
+      'corpus/samples.json',
+      'corpora/samples.ts',
+      'golden/baseline.json',
+      'validation/positive.ts',
+    ]) {
+      it(`skips SECRET-001 inside root-level corpus path with fixture-named file: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        const dir = parts.slice(0, -1).join('/')
+        if (dir) mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, sub), `{"name": "k", "content": "${fixtureKey}"}\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits).toEqual([])
+      })
+    }
+
+    // Fable round-3 A1 narrowing: a non-fixture-named file inside a
+    // root corpus dir (e.g. `validation/.env`, `bench/config.yaml`,
+    // `golden/creds.json`) is NOT exempt — a hostile or careless repo
+    // cannot park a live key under `validation/` to evade the scan.
+    for (const sub of [
+      'validation/.env',
+      'bench/config.yaml',
+      'golden/creds.json',
+      'corpus/debug.ts',
+    ]) {
+      it(`STILL fires SECRET-001 inside root corpus path with non-fixture filename: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        const dir = parts.slice(0, -1).join('/')
+        if (dir) mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, sub), `key=${fixtureKey}\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+      })
+    }
+
+    // Fable depth-bypass defeat: `src/validation/*` is NOT a corpus path.
+    for (const sub of [
+      'src/validation/auth.ts',
+      'src/nltk_client/corpora/loader.py',
+      'app/golden/prod.ts',
+      'packages/foo/bench/perf.ts',
+    ]) {
+      it(`still flags secrets inside non-root corpus-named subdir: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        mkdirSync(join(root, parts.slice(0, -1).join('/')), { recursive: true })
+        writeFileSync(join(root, sub), `const k = "${fixtureKey}"\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+      })
+    }
+
+    // Fable "SRC-SHELL-001 collateral loss" defeat: isCorpusPath ONLY
+    // skips SECRET-001, never shell-sink detection. A handler with an
+    // unsanitised shell sink under bench/server.ts still fires.
+    for (const sub of [
+      'bench/server.ts',
+      'benchmarks/perf-harness.ts',
+      'validation/handler.ts',
+      'golden/tool.ts',
+    ]) {
+      it(`STILL runs SRC-SHELL-001 detection inside root corpus path: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        mkdirSync(join(root, parts.slice(0, -1).join('/')), { recursive: true })
+        writeFileSync(join(root, sub), shellSinkJs)
+        const snap = probeDirectory(root)
+        expect((snap.directory!.shellExecCallSites ?? []).length).toBeGreaterThan(0)
+      })
+    }
+
+    it('still flags secrets in src/ (control)', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'src'))
+      writeFileSync(join(root, 'src/client.ts'), `const k = "${fixtureKey}"\n`)
+      const snap = probeDirectory(root)
+      expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+    })
+
+    // Dash-boundary negatives: these are NOT corpus paths.
+    for (const dir of ['my-bench-utils', 'my-validation-utils', 'golden-gate', 'corpus-tools', 'benchmark-runner']) {
+      it(`does not match "${dir}" (not a corpus root)`, () => {
+        const root = mkdir()
+        mkdirSync(join(root, dir))
+        writeFileSync(join(root, dir, 'client.ts'), `const k = "${fixtureKey}"\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+      })
+    }
+
+    it('does not match a dot-prefixed corpus-like dir (".bench/x.ts")', () => {
+      const root = mkdir()
+      mkdirSync(join(root, '.bench'))
+      writeFileSync(join(root, '.bench/client.ts'), `const k = "${fixtureKey}"\n`)
+      const snap = probeDirectory(root)
+      expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+    })
+
+    it('matches case-insensitively at root ("Validation/x.ts" skipped)', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'Validation'))
+      writeFileSync(join(root, 'Validation/positive.ts'), `const k = "${fixtureKey}"\n`)
+      const snap = probeDirectory(root)
+      expect(snap.directory!.secretHits).toEqual([])
+    })
+  })
 })
