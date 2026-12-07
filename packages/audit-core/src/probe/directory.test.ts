@@ -428,4 +428,44 @@ describe('probeDirectory', () => {
     const snap = probeDirectory(root, { maxBytesPerFile: 100 })
     expect(snap.directory!.skippedLargeCount).toBe(1)
   })
+
+  describe('scanner-corpus path skipping (self-scan FP fix dec-2026)', () => {
+    const fixtureKey = 'sk-ABCDEFGHIJKLMNopqrstuv0123456789ABCDEFGHIJKLMNop'
+
+    for (const sub of [
+      'bench/validation/SECRET-001/positive-corpus.json',
+      'bench/positive.json',
+      'benchmarks/golden/fixtures.json',
+      'corpus/leaks.json',
+      'corpora/samples.ts',
+      'golden/known.json',
+      'validation/positive.ts',
+    ]) {
+      it(`skips SECRET-001 inside scanner corpus path: ${sub}`, () => {
+        const root = mkdir()
+        const parts = sub.split('/')
+        const dir = parts.slice(0, -1).join('/')
+        if (dir) mkdirSync(join(root, dir), { recursive: true })
+        writeFileSync(join(root, sub), `{"name": "k", "content": "${fixtureKey}"}\n`)
+        const snap = probeDirectory(root)
+        expect(snap.directory!.secretHits).toEqual([])
+      })
+    }
+
+    it('still flags secrets in src/ (not a corpus path)', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'src'))
+      writeFileSync(join(root, 'src/client.ts'), `const k = "${fixtureKey}"\n`)
+      const snap = probeDirectory(root)
+      expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+    })
+
+    it('still flags secrets in a folder whose name only looks like "benchmark" (e.g. my-bench-utils is NOT skipped)', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'my-bench-utils'))
+      writeFileSync(join(root, 'my-bench-utils/client.ts'), `const k = "${fixtureKey}"\n`)
+      const snap = probeDirectory(root)
+      expect(snap.directory!.secretHits.length).toBeGreaterThan(0)
+    })
+  })
 })

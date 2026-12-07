@@ -65,11 +65,18 @@ const IGNORE_DIR_TOPLEVEL = new Set([
 ])
 
 /**
- * Test / fixture / example paths we skip for source-level checks but
- * NOT for secret scanning (secrets in fixtures are still worth noting).
+ * Test / fixture / example paths we skip for source-level checks. In
+ * v0.14 the kept secret scanning running inside these paths ("secrets in
+ * fixtures are still worth noting"), but a self-scan of patchbay turned
+ * up 8 critical FPs in `bench/validation/SECRET-001/positive-corpus.json`:
+ * synthetic dummy keys deliberately placed there to train the detector.
+ * TEST_PATH_PATTERNS now also skips SECRET-001.
+ *
  * Narrowed vs v0.14: now matches ONLY top-level `docs/`, `examples/`,
  * `spec/` (so `src/docs/*.ts` isn't excluded), and adds the pytest and
- * e2e names that were missing.
+ * e2e names that were missing. v0.15.1 adds scanner-corpus layouts
+ * (`bench/`, `corpus/`, `golden/`, `validation/`) which open-source
+ * scanners routinely use to hold detector training fixtures.
  */
 const TEST_PATH_PATTERNS: RegExp[] = [
   /(^|[\\/])(__tests__|__fixtures__|__mocks__|tests?|fixtures?|cypress|playwright|e2e)([\\/])/i,
@@ -77,6 +84,9 @@ const TEST_PATH_PATTERNS: RegExp[] = [
   /\.(test|spec|e2e-spec|test-d)\.[a-z]+$/i,
   // top-level docs / examples / spec only
   /^(docs?|examples?|samples?|spec|testing|integration-tests?)([\\/])/i,
+  // scanner-corpus layouts: a detector's positive/negative/golden training
+  // files hold synthetic shaped-like-real inputs that must not be flagged.
+  /(^|[\\/])(bench(?:marks?)?|corpus|corpora|golden|validation)([\\/])/i,
 ]
 
 function isTestPath(rel: string): boolean {
