@@ -1,0 +1,108 @@
+name: reachability-sweep
+
+# Probes every URL in bench/registry-index.json for MCP reachability.
+# Splits the ~42k URLs into 20 parallel shards, each job takes ~3 min.
+# Produces one aggregate JSON + one CSV with per-URL categories.
+#
+# Trigger manually for now (workflow_dispatch) to control cost and
+# observe behavior; promote to a schedule once the shape is stable.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      total: ${{ steps.count.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Extract URLs from registry index
+        run: |
+          node --experimental-strip-types scripts/reachability-extract-urls.ts \
+            --in=bench/registry-index.json \
+            --out=/tmp/urls-registry.txt
+      - id: count
+        run: echo "total=$(wc -l < /tmp/urls-registry.txt)" >> $GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urls-registry
+          path: /tmp/urls-registry.txt
+          retention-days: 1
+
+  probe:
+    needs: extract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: urls-registry
+          path: /tmp/
+      - name: Probe shard
+        run: |
+          node --experimental-strip-types scripts/reachability-probe.ts \
+            --file=/tmp/urls-registry.txt \
+            --out=/tmp/reach-shard-${{ matrix.shard }}.json \
+            --shard=${{ matrix.shard }} --shards=20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reach-shard-${{ matrix.shard }}
+          path: /tmp/reach-shard-${{ matrix.shard }}.json
+          retention-days: 7
+
+  aggregate:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reach-shard-*
+          merge-multiple: true
+          path: /tmp/shards/
+      - name: Aggregate
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          mkdir -p bench
+          node --experimental-strip-types scripts/reachability-aggregate.ts \
+            --shards-dir=/tmp/shards \
+            --out=bench/reachability-sweep-${DATE}.json
+          echo "DATE=$DATE" >> $GITHUB_ENV
+      - name: Commit aggregate + CSV
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "bench/reachability-sweep-${DATE}.json" "bench/reachability-sweep-${DATE}-urls.csv"
+          if git diff --cached --quiet; then
+            echo "No aggregate changes to commit"
+          else
+            git commit -m "chore(reach): reachability sweep aggregate ${DATE}"
+            git push
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reachability-sweep-${{ env.DATE }}-csv
+          path: bench/reachability-sweep-${{ env.DATE }}-urls.csv
+          retention-days: 90
