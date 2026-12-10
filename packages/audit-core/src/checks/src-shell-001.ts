@@ -13,7 +13,7 @@ export const METADATA = {
   // covers prompt leakage, not command injection). ASVS V5.3.4 is the
   // shell-metacharacter validation requirement.
   primarySource: 'CWE-78 Improper Neutralization of Special Elements used in an OS Command + OWASP ASVS V5.3.4',
-  confidence: 'VARIABLE',
+  confidence: 'CONTEXTUAL',
   published: true,
 } as const
 

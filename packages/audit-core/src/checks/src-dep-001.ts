@@ -9,7 +9,7 @@ export const METADATA = {
   id: 'SRC-DEP-001',
   category: 'Vulnerability',
   primarySource: 'NVD CVE-2026-52869 (Python SDK) + CVE-2026-25536 (TypeScript SDK) + manifest-level version matching',
-  confidence: 'VARIABLE',
+  confidence: 'CONTEXTUAL',
   published: true,
 } as const
 

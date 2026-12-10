@@ -65,7 +65,8 @@ export function tokens(name: string): string[] {
 const COMBO_CONJUNCTIONS = new Set(['or', 'and'])
 function firstTokenIsRead(name: string): boolean {
   const ts = tokens(name)
-  if (ts.length === 0 || !READS.has(ts[0])) return false
+  const first = ts[0]
+  if (!first || !READS.has(first)) return false
   const conjIdx = ts.findIndex((t, i) => i > 0 && COMBO_CONJUNCTIONS.has(t))
   if (conjIdx !== -1 && ts.slice(conjIdx + 1).some((t) => HEAVY_WRITES.has(t))) return false
   return true
