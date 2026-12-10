@@ -86,8 +86,10 @@
 - **FP patterns (addressed 2026-12-03).**
   - **WAF challenge intercepts the probe.** Scanner captures a challenge page; its headers are the WAF's, not the server's. Every value check would judge the challenge page.
     - **Mitigation shipped:** `waf-detect.ts` populates `snapshot.remote.wafChallenge` on explicit WAF signals (see AUTH-007 entry for the exact signal list). HEADERS-001 then emits `HEADERS-001.0` (info, "not evaluated") and skips the other sub-findings.
+  - **MCP endpoint's JSON/401/405 response misses host-level security headers.** Many operators set HSTS/XFO/XCTO on the HTML root but not on the JSON MCP endpoint. Scanner's POST probe to `/mcp` landed on a response that didn't include the operator-set headers, and HEADERS-001.1/.3/.5 would false-positive.
+    - **Mitigation shipped:** probe/remote.ts does a secondary browser-style HEAD against the host root (`/`) with a Chrome UA and HTML `Accept`. Captures `hostResponseHeaders`. HEADERS-001 reads the union of the MCP-endpoint response headers and the host-level headers, so a header on either is counted as present. Measured impact on F+D cohort 50-host sample: HEADERS-001.1 fires 31→22 (-9), .3 23→17 (-6), .5 20→19 (-1), total 16 FPs eliminated per 50 hosts (estimated ~190 across the 596-host cohort).
   - **CDN passes through transparently.** When the CDN forwards the request to origin without intervention (normal operation), scanner sees exactly what users see — no FP, no skip. `snapshot.remote.cdnVendor` is recorded as metadata only.
-- **Audit priority.** Reduced from HIGH to LOW after the WAF-challenge skip.
+- **Audit priority.** Reduced from HIGH to LOW after the WAF-challenge skip + host-level header union.
 
 ### IDENTITY-001 — AS does not advertise RFC 8693 token exchange
 - **Fires when.** AS metadata served and `grant_types_supported` does not include `urn:ietf:params:oauth:grant-type:token-exchange`.

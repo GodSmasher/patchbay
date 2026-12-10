@@ -237,6 +237,84 @@ describe('HEADERS-001 depth: integration', () => {
   })
 })
 
+describe('HEADERS-001 host-level header union (2026-12-03 audit)', () => {
+  it('does NOT fire HEADERS-001.5 when HSTS is only on hostResponseHeaders (HTML root)', () => {
+    // Common shape: MCP endpoint POST returns 401 with no HSTS; HTML root
+    // HEAD returns HSTS. Since HSTS is host-level, treat it as present.
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'x-frame-options': 'DENY',
+        'x-content-type-options': 'nosniff',
+        // no HSTS on MCP endpoint response
+      },
+      hostResponseHeaders: {
+        'strict-transport-security': 'max-age=31536000; includeSubDomains',
+      },
+    }))
+    expect(ids(findings)).not.toContain('HEADERS-001.5')
+  })
+
+  it('does NOT fire HEADERS-001.1 when X-Frame-Options is only on hostResponseHeaders', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: BASELINE_HTTPS,
+      hostResponseHeaders: { 'x-frame-options': 'SAMEORIGIN' },
+    }))
+    // BASELINE_HTTPS already has XFO, but exercise the union path with a
+    // response that omits it:
+    const findings2 = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'strict-transport-security': 'max-age=31536000',
+        'x-content-type-options': 'nosniff',
+      },
+      hostResponseHeaders: { 'x-frame-options': 'DENY' },
+    }))
+    expect(ids(findings2)).not.toContain('HEADERS-001.1')
+    void findings
+  })
+
+  it('does NOT fire HEADERS-001.3 when X-Content-Type-Options is only on hostResponseHeaders', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'strict-transport-security': 'max-age=31536000',
+        'x-frame-options': 'DENY',
+      },
+      hostResponseHeaders: { 'x-content-type-options': 'nosniff' },
+    }))
+    expect(ids(findings)).not.toContain('HEADERS-001.3')
+  })
+
+  it('MCP-endpoint responseHeaders win on conflicting values', () => {
+    // If the MCP endpoint actively sets X-Frame-Options to an invalid
+    // value, that is the operator's choice on this path and we flag it,
+    // regardless of what hostResponseHeaders say for the root.
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: { ...BASELINE_HTTPS, 'x-frame-options': 'ALLOWALL' },
+      hostResponseHeaders: { 'x-frame-options': 'DENY' },
+    }))
+    expect(ids(findings)).toContain('HEADERS-001.2')
+  })
+
+  it('still fires HEADERS-001.5 when HSTS is missing in BOTH probes', () => {
+    const findings = headers001.run(remoteSnap({
+      reachable: true,
+      usesTls: true,
+      responseHeaders: { 'x-frame-options': 'DENY', 'x-content-type-options': 'nosniff' },
+      hostResponseHeaders: {},
+    }))
+    expect(ids(findings)).toContain('HEADERS-001.5')
+  })
+})
+
 describe('HEADERS-001 WAF-challenge skip (2026-12-03 audit)', () => {
   it('emits HEADERS-001.0 info and skips all other sub-findings when wafChallenge is true', () => {
     const findings = headers001.run(remoteSnap({
