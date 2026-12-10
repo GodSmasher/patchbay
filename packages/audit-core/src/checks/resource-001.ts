@@ -1,4 +1,5 @@
 import type { Check, CheckOutput, Severity } from '../types'
+import { authLikelyEnforcedElsewhere } from './prm-posture'
 
 /**
  * RESOURCE-001: Protected Resource Metadata (RFC 9728) depth-upgrade.
@@ -92,6 +93,18 @@ export const resource001: Check = {
     const usesOauth = Boolean(r.oauthAuthServer) || r.authRequired === true
     if (!usesOauth) return []
 
+    // Optional-OAuth signal: server advertises OAuth (PRM present) but
+    // does not enforce it (authRequired=false, anonymous calls succeed).
+    // Downgrade severity on PRM-posture sub-findings — no caller is being
+    // blocked by mismatched PRM today. Grade-FP review Dec 2026.
+    const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
+    const downgrade = <S extends Severity>(s: S): Severity => {
+      if (!authOptional) return s
+      if (s === 'high') return 'medium'
+      if (s === 'medium') return 'low'
+      return s
+    }
+
     const findings: SubFinding[] = []
     const prm = r.oauthProtectedResource
 
@@ -99,7 +112,7 @@ export const resource001: Check = {
     if (!prm || typeof prm !== 'object') {
       findings.push({
         id: 'RESOURCE-001.1',
-        severity: 'high',
+        severity: downgrade('high'),
         title: 'No /.well-known/oauth-protected-resource document served',
         evidence: `${r.url} uses OAuth (auth required or authorization-server metadata advertised) but serves no Protected Resource Metadata document at /.well-known/oauth-protected-resource. MCP authorization spec revision 2025-06-18 (retained in 2026-07-28) makes RFC 9728 mandatory. Clients cannot discover which authorization servers issue tokens for this resource.`,
         fix: 'Serve /.well-known/oauth-protected-resource as JSON per RFC 9728. The document MUST include an "authorization_servers" array with at least one authorization server issuer URL. The "resource" field SHOULD contain the canonical URL of this MCP endpoint.',
@@ -118,7 +131,7 @@ export const resource001: Check = {
     if (!authServersValid) {
       findings.push({
         id: 'RESOURCE-001.2',
-        severity: 'high',
+        severity: downgrade('high'),
         title: 'Protected Resource Metadata missing authorization_servers',
         evidence: `${r.url} serves /.well-known/oauth-protected-resource but the document does not include a non-empty "authorization_servers" array of strings. Per RFC 9728 and MCP authorization spec revision 2025-06-18, this field MUST be present with at least one authorization server issuer URL.`,
         fix: 'Add an "authorization_servers" field to /.well-known/oauth-protected-resource as a JSON array of at least one issuer URL (the same issuer you advertise in /.well-known/oauth-authorization-server).',
@@ -129,7 +142,7 @@ export const resource001: Check = {
       if (invalid.length > 0) {
         findings.push({
           id: 'RESOURCE-001.3',
-          severity: 'medium',
+          severity: downgrade('medium'),
           title: 'authorization_servers contains non-HTTPS or malformed URL',
           evidence: `authorization_servers in /.well-known/oauth-protected-resource contains ${invalid.length} entry/entries that are not absolute HTTPS URLs: ${invalid.map((v) => JSON.stringify(v)).slice(0, 3).join(', ')}${invalid.length > 3 ? ', ...' : ''}. OAuth issuer URLs MUST be absolute https:// URLs per RFC 8414 §2 (which RFC 9728 inherits).`,
           fix: 'Replace each non-HTTPS or malformed entry with the canonical https:// issuer URL as published in that authorization server\'s /.well-known/oauth-authorization-server metadata.',
@@ -143,7 +156,7 @@ export const resource001: Check = {
     if (!resourcePresentString) {
       findings.push({
         id: 'RESOURCE-001.4',
-        severity: 'medium',
+        severity: downgrade('medium'),
         title: 'Protected Resource Metadata missing "resource" identifier',
         evidence: `/.well-known/oauth-protected-resource at ${r.url} has no "resource" string (or it is empty). RFC 9728 §2 defines "resource" as the Protected Resource identifier a client passes to the authorization server as the "resource" parameter (RFC 8707). Without it, clients cannot bind issued tokens to this specific MCP endpoint, which AUDIENCE-001 depends on.`,
         fix: 'Add a "resource" field containing the canonical URL of this MCP endpoint, e.g. "resource": "' + r.url + '".',
@@ -153,7 +166,7 @@ export const resource001: Check = {
       if (!resourceMatchesEndpoint(resourceField, r.url)) {
         findings.push({
           id: 'RESOURCE-001.5',
-          severity: 'medium',
+          severity: downgrade('medium'),
           title: '"resource" identifier doesn\'t match the MCP endpoint',
           evidence: `/.well-known/oauth-protected-resource declares resource=${JSON.stringify(resourceField)}, but the endpoint is ${r.url}. Clients using RFC 8707 pass the "resource" value from PRM to the authorization server; the AS binds the issued token to that identifier. When the PRM resource and the MCP endpoint differ, audience-bound tokens issued for the advertised resource won\'t validate against this endpoint (or vice versa, depending on which side the operator forgot to update).`,
           fix: 'Align the "resource" field in PRM with the canonical URL of the MCP endpoint. If you serve the same MCP at several URLs (e.g. /mcp and /mcp/), publish the canonical one and redirect the others.',
@@ -169,7 +182,7 @@ export const resource001: Check = {
       if (methods.includes('query')) {
         findings.push({
           id: 'RESOURCE-001.6',
-          severity: 'medium',
+          severity: downgrade('medium'),
           title: 'bearer_methods_supported advertises "query"',
           evidence: `/.well-known/oauth-protected-resource advertises "query" as an accepted bearer-token method. Per RFC 6750 §2.3, tokens passed in a URL query string end up in access logs, Referer headers, and browser history. MCP clients should only use the Authorization header.`,
           fix: 'Remove "query" from bearer_methods_supported. Keep "header" (and optionally "body" for requests that already send a body).',

@@ -1,5 +1,5 @@
 import type { Check, CheckOutput } from '../types'
-import { prmDeclaresNoOAuth } from './prm-posture'
+import { authLikelyEnforcedElsewhere, prmDeclaresNoOAuth } from './prm-posture'
 
 /**
  * AUTH-005: No client-registration mechanism advertised.
@@ -73,13 +73,21 @@ export const auth005: Check = {
       ]
     }
 
+    // Downgrade when OAuth is advertised but not enforced — no new MCP
+    // client is being gated today, so missing registration binds nobody.
+    // Grade-FP review Dec 2026.
+    const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
+    const severity = authOptional ? 'medium' : 'high'
+    const noteSuffix = authOptional
+      ? ' OAuth is advertised but not enforced (anonymous tool calls succeed), so no new client is blocked today; the gap matters once auth is on.'
+      : ''
     return [
       {
         id: 'AUTH-005',
-        severity: 'high',
+        severity,
         confidence: 'high',
         title: 'OAuth advertised without any client-registration mechanism',
-        evidence: `${r.url} serves OAuth metadata but advertises neither "client_id_metadata_document_supported" nor "registration_endpoint". New MCP clients cannot obtain a client_id without out-of-band pre-registration, which does not scale.`,
+        evidence: `${r.url} serves OAuth metadata but advertises neither "client_id_metadata_document_supported" nor "registration_endpoint". New MCP clients cannot obtain a client_id without out-of-band pre-registration, which does not scale.${noteSuffix}`,
         fix: 'Support OAuth Client ID Metadata Documents (MCP authorization spec revision 2026-07-28 primary option) and advertise it with "client_id_metadata_document_supported": true in /.well-known/oauth-authorization-server. Alternatively keep RFC 7591 Dynamic Client Registration and serve a "registration_endpoint", though DCR is deprecated in the current spec.',
         docsUrl: 'https://patchbay-mcp.dev/docs/auth-005',
         autofixTemplate: 'oauth21',

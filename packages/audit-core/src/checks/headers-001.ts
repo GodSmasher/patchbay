@@ -122,6 +122,24 @@ export const headers001: Check = {
     }
 
     const h = r.responseHeaders
+
+    // When the probed response advertises an API-only content type
+    // (application/json, text/event-stream, application/*) and NEVER
+    // text/html, the browser-security headers (XFO, X-Content-Type-Options,
+    // HSTS, CSP, Referrer-Policy) protect no meaningful surface — a browser
+    // navigation to this endpoint would not render anything frameable or
+    // scriptable. Firing medium/high findings for missing XFO/HSTS on such
+    // endpoints produces grade-FPs on pure agent-facing MCP APIs.
+    // CORS wildcard+credentials (.11) still applies: it governs programmatic
+    // cross-origin requests, not browser UI.
+    // Grade-FP review Dec 2026: 21 of 24 D grades in cohort-100 were driven
+    // by browser-security sub-findings on application/json responses.
+    const ct = (h['content-type'] ?? '').toLowerCase()
+    const isApiOnly =
+      ct !== '' &&
+      !ct.includes('text/html') &&
+      !ct.includes('application/xhtml+xml')
+
     const findings: SubFinding[] = []
 
     // .1 / .2 X-Frame-Options value validation. A frame-ancestors
@@ -133,7 +151,7 @@ export const headers001: Check = {
     const frameAncestorsWildcard =
       frameAncestors === '*' || /(^|\s)\*(\s|$)/.test(frameAncestors ?? '')
     const frameAncestorsRestrictive = !!frameAncestors && !frameAncestorsWildcard
-    if (!xfoRaw && !frameAncestorsRestrictive) {
+    if (!xfoRaw && !frameAncestorsRestrictive && !isApiOnly) {
       findings.push({
         id: 'HEADERS-001.1',
         severity: 'medium',
@@ -157,8 +175,17 @@ export const headers001: Check = {
     }
 
     // .3 / .4 X-Content-Type-Options. "nosniff" is the only valid token.
+    // .3 (missing) is gated on !isApiOnly: OWASP recommends nosniff on
+    // every response as defense-in-depth, but on pure JSON MCP endpoints
+    // the exploit path (browser MIME-sniffing a JSON body as HTML) does
+    // not fire — no browser renders these responses. Fable review BLOCK
+    // #3 flagged the asymmetry with .4 (invalid-value stays unconditional);
+    // the asymmetry is intentional: .4 means the operator TRIED to set a
+    // value and got it wrong, which deserves a flag regardless of body
+    // type, while .3 means the operator did not set it at all on a body
+    // no browser consumes, which does not.
     const xctoRaw = h['x-content-type-options']
-    if (!xctoRaw) {
+    if (!xctoRaw && !isApiOnly) {
       findings.push({
         id: 'HEADERS-001.3',
         severity: 'medium',
@@ -166,7 +193,7 @@ export const headers001: Check = {
         evidence: 'No X-Content-Type-Options header. Browsers may MIME-sniff error responses and promote them to a different type than the server intended.',
         fix: 'Set `X-Content-Type-Options: nosniff` on every response.',
       })
-    } else if (xctoRaw.trim().toLowerCase() !== 'nosniff') {
+    } else if (xctoRaw && xctoRaw.trim().toLowerCase() !== 'nosniff') {
       findings.push({
         id: 'HEADERS-001.4',
         severity: 'medium',
@@ -176,8 +203,11 @@ export const headers001: Check = {
       })
     }
 
-    // .5 / .6 / .7 HSTS. Only enforced on HTTPS endpoints.
-    if (r.usesTls) {
+    // .5 / .6 / .7 HSTS. Only enforced on HTTPS endpoints. HSTS is a
+    // browser directive; an agent-only API endpoint that is already
+    // reached over HTTPS (TLS verified by this probe) does not need HSTS
+    // to protect anything a browser would do next.
+    if (r.usesTls && !isApiOnly) {
       const hstsRaw = h['strict-transport-security']
       if (!hstsRaw) {
         findings.push({
@@ -213,8 +243,9 @@ export const headers001: Check = {
       }
     }
 
-    // .8 / .9 CSP value gaps.
-    if (csp) {
+    // .8 / .9 CSP value gaps. CSP governs browser script execution; an
+    // API-only endpoint that never ships HTML has nothing to protect.
+    if (csp && !isApiOnly) {
       if (cspUnsafeInlineWithoutException(csp)) {
         findings.push({
           id: 'HEADERS-001.8',
@@ -237,9 +268,10 @@ export const headers001: Check = {
 
     // .10 Referrer-Policy. Missing is OK (browser default is already
     // `strict-origin-when-cross-origin`), but explicitly weak values are
-    // a signal of a leaking admin surface.
+    // a signal of a leaking admin surface. API-only endpoints do not send
+    // Referer in programmatic calls that matter here.
     const referrerRaw = h['referrer-policy']
-    if (referrerRaw) {
+    if (referrerRaw && !isApiOnly) {
       const value = referrerRaw.trim().toLowerCase()
       if (WEAK_REFERRER.has(value)) {
         findings.push({

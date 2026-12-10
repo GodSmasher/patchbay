@@ -1,5 +1,5 @@
 import type { Check, CheckOutput } from '../types'
-import { prmDeclaresNoOAuth } from './prm-posture'
+import { authLikelyEnforcedElsewhere, prmDeclaresNoOAuth } from './prm-posture'
 
 /**
  * AUTH-003: PKCE S256 not advertised in authorization-server metadata.
@@ -40,13 +40,22 @@ export const auth003: Check = {
     const methods = meta.code_challenge_methods_supported
     const list = Array.isArray(methods) ? methods.filter((m): m is string => typeof m === 'string') : []
     if (list.includes('S256')) return []
+    // Downgrade when OAuth is advertised but not enforced (authRequired=false
+    // and anonymous calls succeed). The spec-compliance gap still matters
+    // the moment the operator turns auth on, but today no caller is blocked
+    // by this. Grade-FP review Dec 2026.
+    const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
+    const severity = authOptional ? 'medium' : 'high'
+    const noteSuffix = authOptional
+      ? ' OAuth is advertised but not enforced (anonymous tool calls succeed) — spec-compliant clients would be blocked the moment auth is turned on.'
+      : ''
     return [
       {
         id: 'AUTH-003',
-        severity: 'high',
+        severity,
         confidence: 'high',
         title: 'PKCE S256 not advertised in OAuth metadata',
-        evidence: `code_challenge_methods_supported = ${list.length ? JSON.stringify(list) : '(missing)'} at ${r.url}. Per MCP authorization spec revision 2026-07-28 security considerations, when this field does not include "S256" the authorization server is treated as not supporting PKCE and spec-compliant MCP clients MUST refuse to proceed. The server may still enforce S256 at runtime for non-MCP clients, but the MCP flow is blocked before login.`,
+        evidence: `code_challenge_methods_supported = ${list.length ? JSON.stringify(list) : '(missing)'} at ${r.url}. Per MCP authorization spec revision 2026-07-28 security considerations, when this field does not include "S256" the authorization server is treated as not supporting PKCE and spec-compliant MCP clients MUST refuse to proceed.${noteSuffix}`,
         fix: 'Advertise PKCE in /.well-known/oauth-authorization-server with "code_challenge_methods_supported": ["S256"] and enforce S256 server-side on the token endpoint.',
         docsUrl: 'https://patchbay-mcp.dev/docs/auth-003',
         autofixTemplate: 'oauth21',

@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { authLikelyEnforcedElsewhere } from './prm-posture'
 
 /**
  * Methodology metadata — read by scripts/generate-methodology-matrix.mjs
@@ -32,20 +33,32 @@ export const scope001: Check = {
     if (r && r.tools.length >= 2) {
       const hasOAuthContext = Boolean(r.oauthAuthServer || r.oauthProtectedResource)
       if (!hasOAuthContext) return []
+      // When the server advertises OAuth metadata but does NOT enforce it
+      // (authRequired=false, anonymous calls to tools/list succeed), OAuth
+      // is optional. Missing per-tool scopes is less severe because no
+      // caller is actually constrained by scopes today. Downgrade to
+      // medium with an "optional OAuth" evidence note. Grade-FP review
+      // Dec 2026: 17 of 24 D cohort grades were driven by SCOPE-001 on
+      // optional-OAuth MCPs (authRequired=false, oauthProtectedResource set).
+      const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
+      const sev = authOptional ? 'medium' : 'high'
+      const noteSuffix = authOptional
+        ? ' OAuth is advertised but not enforced (anonymous tool calls succeed), so missing scopes bind no real caller today; the issue matters once auth is turned on.'
+        : ''
       const anyScope = r.tools.some((t) => Array.isArray(t.scopes) && t.scopes.length > 0)
-      if (!anyScope) return [finding(`${r.tools.length} tools listed via tools/list on an OAuth-protected server, none declare scopes.`)]
+      if (!anyScope) return [finding(`${r.tools.length} tools listed via tools/list on an OAuth-protected server, none declare scopes.${noteSuffix}`, sev)]
       const first = JSON.stringify((r.tools[0]?.scopes ?? []).slice().sort())
       const allSame = r.tools.every((t) => JSON.stringify((t.scopes ?? []).slice().sort()) === first)
-      if (allSame) return [finding(`All ${r.tools.length} tools share the same scope set ${first}.`)]
+      if (allSame) return [finding(`All ${r.tools.length} tools share the same scope set ${first}.${noteSuffix}`, sev)]
     }
     return []
   },
 }
 
-function finding(evidence: string): CheckOutput {
+function finding(evidence: string, severity: 'high' | 'medium' = 'high'): CheckOutput {
   return {
     id: 'SCOPE-001',
-    severity: 'high',
+    severity,
     confidence: 'high',
     title: 'No per-tool scopes declared',
     evidence,

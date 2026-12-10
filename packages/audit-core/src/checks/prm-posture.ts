@@ -27,3 +27,30 @@ export function prmDeclaresNoOAuth(prm: unknown): boolean {
   const hasBearerMethods = Array.isArray(bearerMethods) && bearerMethods.length > 0
   return !hasAuthServers && !hasBearerMethods
 }
+
+/**
+ * Detect mixed-auth enforcement: the scanner's anonymous probe at
+ * initialize / tools/list succeeded (so `authRequired` is false), but the
+ * server actually enforces OAuth on tools/call for mutating tools. Common
+ * deployment: tools/list is anonymous (catalog introspection), tools/call
+ * for write-shaped tools requires a bearer token.
+ *
+ * Signal treated as "auth enforced elsewhere":
+ *   - any tool in tools/list declares scopes (scopes[] present and non-empty)
+ *
+ * We do NOT use PRM's bearer_methods_supported as a signal: it's part of
+ * the default RFC 9728 PRM shape and present on almost every OAuth-serving
+ * MCP, including ones where tools/call is genuinely anonymous. Treating
+ * it as a mixed-auth signal re-introduces FPs on servers whose auth is
+ * truly optional. Per-tool scopes[] is a much stronger assertion: an
+ * operator who ships scopes almost always enforces them.
+ *
+ * Used by SCOPE-001, AUTH-003, AUTH-005, OAUTH-REVOCATION-001, RESOURCE-001
+ * to DECIDE whether their "authRequired=false" severity downgrade applies.
+ * Shipped 2026-12-10 after Fable adversarial review BLOCK #2.
+ */
+export function authLikelyEnforcedElsewhere(r: {
+  tools?: Array<{ scopes?: unknown }>
+}): boolean {
+  return r.tools?.some((t) => Array.isArray(t.scopes) && t.scopes.length > 0) ?? false
+}
