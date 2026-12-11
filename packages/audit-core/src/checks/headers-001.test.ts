@@ -275,3 +275,76 @@ describe('HEADERS-001 WAF-challenge skip (2026-12-03 audit)', () => {
     expect(findings[0]!.id).toBe('HEADERS-001.0')
   })
 })
+
+describe('HEADERS-001 content-type gate (API-only responses)', () => {
+  it('application/json response: no XFO/HSTS/CSP/Referrer-Policy sub-findings', () => {
+    const findings = headers001.run(remoteSnap({
+      url: 'https://api.x/mcp',
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+      },
+    }))
+    const ids = findings.map((f) => f.id)
+    expect(ids).not.toContain('HEADERS-001.1')
+    expect(ids).not.toContain('HEADERS-001.5')
+    expect(ids).not.toContain('HEADERS-001.6')
+    expect(ids).not.toContain('HEADERS-001.7')
+    expect(ids).not.toContain('HEADERS-001.8')
+    expect(ids).not.toContain('HEADERS-001.9')
+    expect(ids).not.toContain('HEADERS-001.10')
+  })
+
+  it('application/json response: missing nosniff does NOT fire .3 (API-only gate)', () => {
+    const findings = headers001.run(remoteSnap({
+      url: 'https://api.x/mcp',
+      reachable: true,
+      usesTls: true,
+      responseHeaders: { 'content-type': 'application/json' },
+    }))
+    expect(findings.map((f) => f.id)).not.toContain('HEADERS-001.3')
+  })
+
+  it('application/json response: invalid nosniff value still fires .4', () => {
+    const findings = headers001.run(remoteSnap({
+      url: 'https://api.x/mcp',
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'maybe',
+      },
+    }))
+    expect(findings.map((f) => f.id)).toContain('HEADERS-001.4')
+  })
+
+  it('application/json response: CORS wildcard+creds still fires (.11)', () => {
+    const findings = headers001.run(remoteSnap({
+      url: 'https://api.x/mcp',
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+        'access-control-allow-origin': '*',
+        'access-control-allow-credentials': 'true',
+      },
+    }))
+    expect(findings.map((f) => f.id)).toContain('HEADERS-001.11')
+  })
+
+  it('text/html response: browser-security sub-findings still fire', () => {
+    const findings = headers001.run(remoteSnap({
+      url: 'https://x/mcp',
+      reachable: true,
+      usesTls: true,
+      responseHeaders: {
+        'content-type': 'text/html; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+      },
+    }))
+    expect(findings.map((f) => f.id)).toContain('HEADERS-001.1')
+  })
+})

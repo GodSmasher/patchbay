@@ -46,11 +46,39 @@ export function tokens(name: string): string[] {
   return name.toLowerCase().split(/[_\-\s./]+/).filter(Boolean)
 }
 
+// Verb-slot heuristic: if the FIRST token is a read verb, the name describes
+// WHAT is read, not an action — "find_patch" reads a patch record, it does not
+// apply one; "get_security_bulletin" fetches a bulletin, it does not publish
+// one. Tools shaped `<read-verb>_<noun>` with a noun that happens to collide
+// with a WRITES/HEAVY_WRITES token (patch, post, run, cancel, …) misclassified
+// as write-shaped on the token-match heuristic. Grade-FP review Dec 2026:
+// magento.watch/mcp (find_patch / get_patch) was graded D on this alone.
+//
+// Upsert/combo exception (Fable review BLOCK #1, Dec 2026): names like
+// `get_or_create_user`, `find_or_create_project`, `search_and_destroy`,
+// `fetch_and_delete`, `list_and_archive_X` carry a heavy-write verb joined
+// by `or` / `and` — the tool does both actions, not just the read. The read
+// verb at position 0 is not a safe cue in that case. Detect the combo by the
+// conjunction + a later heavy-write token; plain `find_patch` / `get_patch`
+// (noun collision) keeps the read-verb interpretation because there is no
+// joining conjunction. This avoids re-introducing the magento.watch FP.
+const COMBO_CONJUNCTIONS = new Set(['or', 'and'])
+function firstTokenIsRead(name: string): boolean {
+  const ts = tokens(name)
+  const first = ts[0]
+  if (!first || !READS.has(first)) return false
+  const conjIdx = ts.findIndex((t, i) => i > 0 && COMBO_CONJUNCTIONS.has(t))
+  if (conjIdx !== -1 && ts.slice(conjIdx + 1).some((t) => HEAVY_WRITES.has(t))) return false
+  return true
+}
+
 export function isWrite(name: string): boolean {
+  if (firstTokenIsRead(name)) return false
   return tokens(name).some((t) => WRITES.has(t))
 }
 
 export function isHeavyWrite(name: string): boolean {
+  if (firstTokenIsRead(name)) return false
   return tokens(name).some((t) => HEAVY_WRITES.has(t))
 }
 
@@ -120,6 +148,7 @@ export function allToolsReadOnlyAnnotated(
 export function isReadOnlyCatalog(tools: Array<{ name: string }>): boolean {
   if (tools.length === 0) return false
   return tools.every((t) => {
+    if (firstTokenIsRead(t.name)) return true
     const toks = tokens(t.name)
     if (toks.some((x) => WRITES.has(x))) return false
     return true

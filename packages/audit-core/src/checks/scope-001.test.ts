@@ -25,4 +25,35 @@ describe('SCOPE-001', () => {
     const r = scope001.run(dirSnap({ scopeManifest: { get_user: ['user:read'], create_user: ['user:write'] } }))
     expect(r).toEqual([])
   })
+
+  it('downgrades high→medium when authRequired is false (OAuth optional, not enforced)', () => {
+    const r = scope001.run(remoteSnap({
+      tools: [{ name: 'a' }, { name: 'b' }],
+      oauthAuthServer: { issuer: 'https://x' },
+      authRequired: false,
+    }))
+    expect(r).toHaveLength(1)
+    expect(r[0]!.severity).toBe('medium')
+    expect(r[0]!.evidence).toMatch(/not enforced|authRequired/i)
+  })
+
+  it('keeps high severity when authRequired is true', () => {
+    const r = scope001.run(remoteSnap({
+      tools: [{ name: 'a' }, { name: 'b' }],
+      oauthAuthServer: { issuer: 'https://x' },
+      authRequired: true,
+    }))
+    expect(r).toHaveLength(1)
+    expect(r[0]!.severity).toBe('high')
+  })
+
+  it('keeps high when authRequired=false but one tool has single-shared scope (mixed-auth, Fable BLOCK #2)', () => {
+    const r = scope001.run(remoteSnap({
+      tools: [{ name: 'a', scopes: ['api'] }, { name: 'b', scopes: ['api'] }],
+      oauthAuthServer: { issuer: 'https://x' },
+      authRequired: false,
+    }))
+    expect(r).toHaveLength(1)
+    expect(r[0]!.severity).toBe('high')
+  })
 })

@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { authLikelyEnforcedElsewhere } from './prm-posture'
 
 /**
  * OAUTH-REVOCATION-001: AS metadata advertises refresh tokens but no
@@ -48,14 +49,24 @@ export const oauthRevocation001: Check = {
     if (!supportsRefresh && !refreshLifetime) return []
     if (typeof metadata.revocation_endpoint === 'string' && metadata.revocation_endpoint.length > 0) return []
 
+    // Downgrade when OAuth is advertised but not enforced — no refresh
+    // token is actually minted and in circulation for this server today.
+    // Grade-FP review Dec 2026.
+    const authOptional = snapshot.remote?.authRequired === false
+      && !authLikelyEnforcedElsewhere(snapshot.remote)
+    const severity = authOptional ? 'low' : 'medium'
+    const noteSuffix = authOptional
+      ? ' OAuth is advertised but not enforced (anonymous tool calls succeed); no refresh token is in circulation today.'
+      : ''
+
     return [{
       id: 'OAUTH-REVOCATION-001',
-      severity: 'medium',
+      severity,
       confidence: 'high',
       title: 'OAuth server mints refresh tokens but exposes no revocation endpoint',
       evidence: 'The AS metadata at /.well-known/oauth-authorization-server ' +
         (supportsRefresh ? 'lists `refresh_token` in grant_types_supported' : 'advertises refresh-token lifetime fields') +
-        ', but no `revocation_endpoint` is published. Per RFC 7009 the revocation endpoint is how a client tells the AS that a refresh or access token was leaked; without it a compromised token lives until it expires.',
+        ', but no `revocation_endpoint` is published. Per RFC 7009 the revocation endpoint is how a client tells the AS that a refresh or access token was leaked; without it a compromised token lives until it expires.' + noteSuffix,
       fix: 'Implement RFC 7009 token revocation and advertise the endpoint as `revocation_endpoint` in /.well-known/oauth-authorization-server. Most OAuth hosts (Auth0, Clerk, WorkOS, Keycloak) ship this out of the box — the fix is usually a configuration toggle plus the metadata update. If you deliberately do not revoke tokens (short-lived, one-shot sessions), remove `refresh_token` from grant_types_supported so clients do not store a token they cannot cancel.',
       docsUrl: 'https://patchbay-mcp.dev/docs/oauth-revocation-001',
     }]

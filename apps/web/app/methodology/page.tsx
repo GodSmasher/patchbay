@@ -264,6 +264,18 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'SRC-DEP-001',
+    category: 'Vulnerability',
+    primarySource: 'NVD CVE-2026-52869 (Python SDK) + CVE-2026-25536 (TypeScript SDK) + manifest-level version matching',
+    confidence: 'CONTEXTUAL',
+  },
+  {
+    check: 'SRC-SHELL-001',
+    category: 'Code',
+    primarySource: 'CWE-78 Improper Neutralization of Special Elements used in an OS Command + OWASP ASVS V5.3.4',
+    confidence: 'CONTEXTUAL',
+  },
+  {
     check: 'TRANSPORT-001',
     category: 'Transport',
     primarySource: 'OWASP Secure Headers Project + patchbay HTTPS-required policy',
