@@ -115,8 +115,8 @@
   - Rate-limited AS that issues a canned error code for all /authorize requests — legacy pattern.
 - **Audit priority.** Medium — low volume but every FP is reputationally costly.
 
-### PKCE-003 — does not exist
-- Gap: an AS that accepts /authorize without `code_challenge` at all is a critical OAuth 2.1 violation (§4.1.1). No check today. Backlog candidate.
+### PKCE-003 — would duplicate PKCE-001
+- **Audit finding 2026-12-03.** Originally listed as a gap. Re-reading PKCE-001's implementation: it already probes `/authorize` with NO `code_challenge` (via `headlessOauth.pkceMissing` from the active-probe battery in `probe/remote.ts`) and fires critical when the AS issues a code anyway. That is exactly what PKCE-003 was proposed to cover. **No new check needed.**
 
 ### POISONING-001 / 002 / 003 — prompt / tool-description poisoning
 - See individual files; last audited during Andrii validation harness run.
@@ -172,7 +172,7 @@
 
 **WAF/CDN detection as a shared skip signal.** ✅ Shipped 2026-12-03. `waf-detect.ts` helper exposes `detectCdnVendor` (metadata) + `detectWafChallenge` (actionable). RemoteProbe gains `cdnVendor` and `wafChallenge` fields. HEADERS-001 emits `HEADERS-001.0` info and skips value checks when `wafChallenge` is true; AUTH-007 skips when `wafChallenge && status === 403`. Signals: `cf-mitigated: challenge`, `x-sucuri-block`, `x-waf-challenge`, Cloudflare 403/503 with `cf-ray` but no `cf-cache-status`.
 
-**PKCE-003 backlog.** OAuth 2.1 §4.1.1 makes PKCE mandatory. An AS that accepts /authorize without `code_challenge` is a critical violation; no check exists today.
+**PKCE-003 — re-audit 2026-12-03 found it was a phantom entry:** PKCE-001 already covers this exact scenario via `headlessOauth.pkceMissing`. No gap.
 
 **IDENTITY-001 multi-tenancy signal.** IDENTITY-001 fires for every OAuth MCP server. Single-user personal MCPs legitimately don't need token-exchange. Add multi-tenant heuristic to shift single-user cases to info.
 
@@ -196,7 +196,7 @@ Explicit non-verification: PKCE server-side enforcement and AUTH-001 behavioural
 
 1. **Week 1.** HEADERS-001 family (11 sub-findings) + AUTH-007 → introduces `wafDetected` signal, blast radius covers both FP vectors.
 2. **Week 2.** SECRET-002 source heuristic → highest FP cost among source-tier checks.
-3. **Week 3.** PKCE-001 / PKCE-002 + new PKCE-003 → finishes OAuth 2.1 verification story.
+3. **Week 3.** PKCE-001 / PKCE-002 review pass (PKCE-003 was a phantom entry — PKCE-001 already covers it).
 4. **Week 4.** IDENTITY-001 multi-tenancy signal → polish, readability win.
 5. **Week 5.** AUDIENCE-001 / 002 + AUTH-006 active-probe tier → standalone pass for the only cohort where we hit live endpoints.
 
