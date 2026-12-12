@@ -9,6 +9,9 @@ const DEFAULT_TARGETS = [
 
 const CONCURRENCY = 8
 const TIMEOUT_MS = 8000
+// Hard wall-clock cap per URL, enforced at the scheduler level in case
+// auditTarget's internal timeoutMs is not honored by every probe path.
+const PER_URL_HARD_CAP_MS = 45000
 
 async function main() {
   const argv = process.argv.slice(2)
@@ -42,7 +45,12 @@ async function main() {
       process.stdout.write(`  scanning ${url} ... `)
       const started = Date.now()
       try {
-        const report = await auditTarget(url, { timeoutMs: TIMEOUT_MS })
+        const report = await Promise.race([
+          auditTarget(url, { timeoutMs: TIMEOUT_MS }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error(`hard-cap ${PER_URL_HARD_CAP_MS}ms`)), PER_URL_HARD_CAP_MS),
+          ),
+        ])
         results.push({ url, report })
         console.log(`${report.findings.length} finding(s) in ${Date.now() - started}ms`)
       } catch (e) {
