@@ -1,0 +1,95 @@
+name: full-grade-sweep
+
+# Grades every URL in bench/urls-live-mcp.txt using audit-core ALL_CHECKS.
+# Splits ~19.7k URLs into 20 parallel shards, each job takes ~15-20 min.
+# Produces one aggregate JSON (grade distribution, top-F worst) + one
+# per-URL CSV. Intended for manual, less-frequent runs (cost control).
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls_file:
+        description: 'Path to URL list (relative to repo root)'
+        required: false
+        default: 'bench/urls-live-mcp.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Build audit-core
+        working-directory: packages/audit-core
+        run: npm run build
+      - name: Grade shard
+        run: |
+          mkdir -p /tmp/shard-out
+          node --experimental-strip-types scripts/audit-sweep.ts \
+            --file=${{ inputs.urls_file }} \
+            --out=/tmp/shard-out/grade-shard-${{ matrix.shard }}.json \
+            --shard=${{ matrix.shard }} --shards=20
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grade-shard-${{ matrix.shard }}
+          path: /tmp/shard-out/grade-shard-${{ matrix.shard }}.json
+          retention-days: 14
+
+  aggregate:
+    needs: probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: grade-shard-*
+          merge-multiple: true
+          path: /tmp/shards/
+      - name: Aggregate
+        run: |
+          DATE=$(date -u +%Y-%m-%d)
+          mkdir -p bench
+          node --experimental-strip-types scripts/grade-sweep-aggregate.ts \
+            --shards-dir=/tmp/shards \
+            --out=bench/full-grade-sweep-${DATE}.json
+          echo "DATE=$DATE" >> $GITHUB_ENV
+      - name: Commit aggregate + CSV
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "bench/full-grade-sweep-${DATE}.json" "bench/full-grade-sweep-${DATE}-urls.csv"
+          if git diff --cached --quiet; then
+            echo "No aggregate changes to commit"
+          else
+            git commit -m "chore(bench): full-grade sweep ${DATE}"
+            git push
+          fi
+      - name: Step summary
+        run: |
+          echo "## Full-grade sweep ${DATE}" >> "$GITHUB_STEP_SUMMARY"
+          node -e "
+            const j = JSON.parse(require('fs').readFileSync('bench/full-grade-sweep-${{ env.DATE }}.json','utf8'));
+            const g = j.gradeDistribution;
+            console.log('| Grade | Count |');
+            console.log('|---|---|');
+            for (const k of ['A+','A','B','C','D','F']) console.log('| ' + k + ' | ' + (g[k]||0) + ' |');
+            console.log('');
+            console.log('Total: ' + j.totalTargets + ' (reachable ' + j.reachable + ', auth ' + j.authRequired + ', error ' + j.errored + ')');
+          " >> "$GITHUB_STEP_SUMMARY"
