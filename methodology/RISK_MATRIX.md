@@ -91,12 +91,13 @@
 
 ### IDENTITY-001 — AS does not advertise RFC 8693 token exchange
 - **Fires when.** AS metadata served and `grant_types_supported` does not include `urn:ietf:params:oauth:grant-type:token-exchange`.
-- **Confidence tier.** MEDIUM.
+- **Confidence tier.** HIGH on multi-tenant path; LOW on single-tenant path.
 - **Known skips.** No AS metadata, token-exchange grant listed.
-- **FP patterns.**
-  - Single-user MCP servers (personal dev tools). The check acknowledges this: severity rises to high only once a multi-tenant signal is in the snapshot.
-  - Operator uses PRIVATE_KEY_JWT client auth with user assertions in subject_token — RFC 8693 advertised OOB. Rare.
-- **Audit priority.** Medium. Add multi-tenant heuristic (scopes containing tenant/org/workspace, DCR present, /tenants endpoint) to lower baseline noise.
+- **FP patterns (addressed 2026-12-03).**
+  - **Single-tenant MCP servers** (personal dev tools, home automations). The check fired medium regardless of tenancy, so single-user cases pushed the grade for no actionable reason.
+    - **Mitigation shipped:** `tenancy-signals.ts` helper enumerates signals (tenancy-shaped scopes, DCR presence, PRM `resource` token-template, tool names mentioning tenant/org/workspace). When no signal matches, IDENTITY-001 fires **info/low** with a title that calls out "likely single-tenant". When any signal matches, fires **medium** as before and surfaces the specific signals in evidence.
+  - Operator uses `PRIVATE_KEY_JWT` with user assertions in `subject_token` — RFC 8693 advertised OOB. Rare; not addressed.
+- **Audit priority.** Reduced from HIGH to LOW after the tenancy-signal patch.
 
 ### MANIFEST-001 — tool manifest changed
 - Observes a diff between the current `tools/list` and the last stored snapshot for the same host.
