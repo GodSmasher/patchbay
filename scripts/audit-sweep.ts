@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { auditTarget } from '@patchbay-nebius/audit-core'
+import { auditTarget, score, letterGrade } from '@patchbay-nebius/audit-core'
 import type { AuditReport, Severity } from '@patchbay-nebius/audit-core'
 
 const DEFAULT_TARGETS = [
@@ -12,16 +12,25 @@ const TIMEOUT_MS = 8000
 
 async function main() {
   const argv = process.argv.slice(2)
-  const outFlag = argv.find((a) => a.startsWith('--out='))
-  const outPath = outFlag?.slice('--out='.length)
-  const fileFlag = argv.find((a) => a.startsWith('--file='))
-  const filePath = fileFlag?.slice('--file='.length)
+  const parseArg = (name: string) => {
+    const f = argv.find((a) => a.startsWith(`--${name}=`))
+    return f?.slice(name.length + 3)
+  }
+  const outPath = parseArg('out')
+  const filePath = parseArg('file')
+  const shardStr = parseArg('shard')
+  const shardsStr = parseArg('shards')
+  const shard = shardStr !== undefined ? Number(shardStr) : undefined
+  const shards = shardsStr !== undefined ? Number(shardsStr) : undefined
   const urls = argv.filter((a) => !a.startsWith('--'))
   const fromFile = filePath
     ? readFileSync(filePath, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
     : []
-  const targets = [...fromFile, ...urls]
-  const finalTargets = targets.length > 0 ? targets : DEFAULT_TARGETS
+  const allTargets = [...fromFile, ...urls]
+  const baseTargets = allTargets.length > 0 ? allTargets : DEFAULT_TARGETS
+  const finalTargets = shard !== undefined && shards !== undefined
+    ? baseTargets.filter((_, i) => i % shards === shard)
+    : baseTargets
 
   console.log(`Scanning ${finalTargets.length} MCP server(s), concurrency=${CONCURRENCY}, timeout=${TIMEOUT_MS}ms\n`)
 
@@ -87,24 +96,32 @@ async function main() {
   if (outPath) {
     const payload = {
       capturedAt: new Date().toISOString(),
+      shard: shard !== undefined && shards !== undefined ? { index: shard, of: shards } : undefined,
       targets: finalTargets,
       totals,
       checkCounts,
-      results: results.map((r) => ({
-        url: r.url,
-        error: r.error,
-        findings: r.report?.findings.map((f) => ({ id: f.id, severity: f.severity, confidence: f.confidence, title: f.title })) ?? [],
-        remote: r.report?.snapshot.remote && {
-          reachable: r.report.snapshot.remote.reachable,
-          transport: r.report.snapshot.remote.transport,
-          authRequired: r.report.snapshot.remote.authRequired,
-          toolCount: r.report.snapshot.remote.tools.length,
-          tools: r.report.snapshot.remote.tools,
-          effectiveEndpoint: r.report.snapshot.remote.effectiveEndpoint,
-          oauthAuthServer: r.report.snapshot.remote.oauthAuthServer,
-          oauthProtectedResource: r.report.snapshot.remote.oauthProtectedResource,
-        },
-      })),
+      results: results.map((r) => {
+        const s = r.report?.summary
+        const numericScore = s ? score(s) : undefined
+        return {
+          url: r.url,
+          error: r.error,
+          score: numericScore,
+          grade: numericScore !== undefined ? letterGrade(numericScore) : undefined,
+          summary: s,
+          findings: r.report?.findings.map((f) => ({ id: f.id, severity: f.severity, confidence: f.confidence, title: f.title })) ?? [],
+          remote: r.report?.snapshot.remote && {
+            reachable: r.report.snapshot.remote.reachable,
+            transport: r.report.snapshot.remote.transport,
+            authRequired: r.report.snapshot.remote.authRequired,
+            toolCount: r.report.snapshot.remote.tools.length,
+            tools: r.report.snapshot.remote.tools,
+            effectiveEndpoint: r.report.snapshot.remote.effectiveEndpoint,
+            oauthAuthServer: r.report.snapshot.remote.oauthAuthServer,
+            oauthProtectedResource: r.report.snapshot.remote.oauthProtectedResource,
+          },
+        }
+      }),
     }
     writeFileSync(outPath, JSON.stringify(payload, null, 2))
     console.log(`\nWritten: ${outPath}`)
