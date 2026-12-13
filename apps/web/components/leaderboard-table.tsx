@@ -82,7 +82,7 @@ interface LeaderboardTableProps {
   unreachable: ReactNode
 }
 
-const PAGE_SIZE = 100
+const PAGE_SIZE = 50
 
 export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreachable }: LeaderboardTableProps) {
   const [query, setQuery] = useState('')

@@ -49,7 +49,7 @@ interface RawCombined {
 const argv = process.argv.slice(2)
 const parseArg = (name: string) => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
 const inPath = parseArg('in') ?? '/tmp/full-sweep-combined.json'
-const topCap = Number(parseArg('top') ?? '2500')
+const topCap = parseArg('top') === 'all' ? Infinity : Number(parseArg('top') ?? '2500')
 const capturedAt = parseArg('captured') ?? '2026-12-12T21:23:43.519Z'
 
 const repoRoot = resolve(__dirname, '..')
@@ -105,8 +105,14 @@ console.log(`Wrote ${honestAggregateOut}`)
 
 // --- Leaderboard snapshot ----------------------------------------------
 
-function slugForHost(host: string): string {
-  return host.toLowerCase().replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80)
+function slugForUrl(u: string): string {
+  try {
+    const parsed = new URL(u)
+    const base = parsed.host + parsed.pathname
+    return base.toLowerCase().replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120)
+  } catch {
+    return u.toLowerCase().replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120)
+  }
 }
 
 function hostFromUrl(u: string): string {
@@ -144,7 +150,7 @@ function toEntry(r: RawResult): LeaderboardEntry {
     .map((f) => f.id)
   const category = r.remote?.authRequired ? 'oauth-protected' : (sum.critical + sum.high > 0 ? 'public-by-design' : 'public-by-design')
   return {
-    slug: slugForHost(host),
+    slug: slugForUrl(r.url),
     host,
     url: r.url,
     score: r.score ?? 0,
@@ -164,7 +170,7 @@ graded_entries.sort((a, b) => a.score - b.score || b.findings.critical - a.findi
 
 const dAndF = graded_entries.filter((e) => e.grade === 'D' || e.grade === 'F')
 const rest = graded_entries.filter((e) => e.grade !== 'D' && e.grade !== 'F')
-const restRoom = Math.max(0, topCap - dAndF.length)
+const restRoom = Number.isFinite(topCap) ? Math.max(0, topCap - dAndF.length) : rest.length
 const picked = dAndF.concat(rest.slice(0, restRoom))
 
 const seen = new Set<string>()
