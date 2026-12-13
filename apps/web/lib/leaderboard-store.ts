@@ -4,6 +4,34 @@ import { join } from 'node:path'
 import { kv } from '@vercel/kv'
 
 /**
+ * Static snapshot committed at apps/web/data/leaderboard-snapshot.json.
+ * Built by scripts/build-static-leaderboard.ts from a sweep aggregate and
+ * copied by apps/web/scripts/copy-bench.mjs. This is the fallback when KV
+ * has not received an upload — it lets the public /leaderboard render a
+ * freshly committed cohort without the upload step.
+ */
+const STATIC_SNAPSHOT_FILE = join(process.cwd(), 'data', 'leaderboard-snapshot.json')
+let staticCache: LeaderboardSnapshot | null | undefined
+function readStaticSnapshot(): LeaderboardSnapshot | null {
+  if (staticCache !== undefined) return staticCache
+  try {
+    if (!existsSync(STATIC_SNAPSHOT_FILE)) { staticCache = null; return null }
+    const raw = JSON.parse(readFileSync(STATIC_SNAPSHOT_FILE, 'utf8')) as LeaderboardSnapshot
+    staticCache = raw
+    return raw
+  } catch (e) {
+    console.error('[leaderboard-store] static snapshot read failed:', e instanceof Error ? e.message : String(e))
+    staticCache = null
+    return null
+  }
+}
+function readStaticEntry(slug: string): LeaderboardEntry | null {
+  const snap = readStaticSnapshot()
+  if (!snap) return null
+  return snap.entries.find((e) => e.slug === slug) ?? null
+}
+
+/**
  * Leaderboard store.
  *
  * One snapshot per sweep: an ordered array of entries plus meta (when the
@@ -250,13 +278,15 @@ export async function loadLeaderboardSnapshot(includeEmbargoed = false): Promise
     let snap: LeaderboardSnapshot | null = null
     try { snap = (await kv.get<LeaderboardSnapshot>(SNAPSHOT_KEY)) ?? null }
     catch (e) { console.error('[leaderboard-store] snapshot read failed:', e instanceof Error ? e.message : String(e)) }
+    if (!snap) snap = readStaticSnapshot()
     return includeEmbargoed ? snap : filterPublic(snap)
   }
   if (devFileAvailable()) {
-    const snap = readDevJson<LeaderboardSnapshot>(devSnapshotPath())
+    const snap = readDevJson<LeaderboardSnapshot>(devSnapshotPath()) ?? readStaticSnapshot()
     return includeEmbargoed ? snap : filterPublic(snap)
   }
-  return includeEmbargoed ? memory.snapshot : filterPublic(memory.snapshot)
+  const snap = memory.snapshot ?? readStaticSnapshot()
+  return includeEmbargoed ? snap : filterPublic(snap)
 }
 
 function isPublic(entry: LeaderboardEntry | null): LeaderboardEntry | null {
@@ -273,13 +303,14 @@ export async function loadLeaderboardEntry(slug: string, includeEmbargoed = fals
     let entry: LeaderboardEntry | null = null
     try { entry = (await kv.get<LeaderboardEntry>(HOST_PREFIX + slug)) ?? null }
     catch (e) { console.error('[leaderboard-store] entry read failed:', e instanceof Error ? e.message : String(e)) }
+    if (!entry) entry = readStaticEntry(slug)
     return includeEmbargoed ? entry : isPublic(entry)
   }
   if (devFileAvailable()) {
-    const entry = readDevJson<LeaderboardEntry>(devHostPath(slug))
+    const entry = readDevJson<LeaderboardEntry>(devHostPath(slug)) ?? readStaticEntry(slug)
     return includeEmbargoed ? entry : isPublic(entry)
   }
-  const entry = memory.byHost.get(slug) ?? null
+  const entry = memory.byHost.get(slug) ?? readStaticEntry(slug)
   return includeEmbargoed ? entry : isPublic(entry)
 }
 

@@ -12,9 +12,10 @@ const dataDir = resolve(here, '..', 'data')
 const cveDataDir = resolve(dataDir, 'cve')
 
 const singleCopies = [
-  { from: 'variance.json',             toPublic: true,  toData: false },
-  { from: 'impersonation-public.json', toPublic: false, toData: true  },
-  { from: 'check-owasp-mapping.json',  toPublic: false, toData: true  },
+  { from: 'variance.json',              toPublic: true,  toData: false },
+  { from: 'impersonation-public.json',  toPublic: false, toData: true  },
+  { from: 'check-owasp-mapping.json',   toPublic: false, toData: true  },
+  { from: 'leaderboard-snapshot.json',  toPublic: false, toData: true  },
 ]
 
 mkdirSync(publicDir, { recursive: true })
