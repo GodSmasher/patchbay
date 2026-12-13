@@ -49,9 +49,22 @@ export function NewsletterSignup({
     }
   }
 
+  // 'hero' keeps the old card look for the home page.
+  // 'inline' drops its own border/background: the leaderboard and /cve
+  // pages wrap it in a g-glass panel and a second nested box looked
+  // off. Also swaps paper/ink tokens for dark-UI classes so the input
+  // doesn't render as a white block inside a g-glass tile.
   const containerClass = variant === 'hero'
     ? 'mt-10 p-6 border border-ink/15 bg-paper-card rounded'
-    : 'mt-8 p-5 border border-ink/10 bg-paper-card rounded'
+    : ''
+
+  const inputClass = variant === 'hero'
+    ? 'min-w-0 flex-1 px-4 py-3 bg-paper border border-paper-line rounded text-ink placeholder:text-ink-mute focus:outline-none focus:border-ink'
+    : 'min-w-0 flex-1 px-4 py-3 bg-[rgba(18,18,22,.8)] border border-white/10 rounded text-ink placeholder:text-[#8e8e98] focus:outline-none focus:border-[#ff8a55]/60'
+
+  const buttonClass = variant === 'hero'
+    ? 'whitespace-nowrap px-5 py-3 bg-ink text-paper rounded font-medium hover:opacity-90 disabled:opacity-50'
+    : 'whitespace-nowrap px-5 py-3 bg-[#ff6a2b] text-black rounded font-semibold hover:bg-[#ff8a55] disabled:opacity-50'
 
   if (state.kind === 'ok') {
     return (
@@ -88,12 +101,12 @@ export function NewsletterSignup({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@company.com"
-            className="flex-1 px-4 py-3 bg-paper border border-paper-line rounded text-ink placeholder:text-ink-mute focus:outline-none focus:border-ink"
+            className={inputClass}
           />
           <button
             type="submit"
             disabled={state.kind === 'submitting'}
-            className="px-5 py-3 bg-ink text-paper rounded font-medium hover:opacity-90 disabled:opacity-50"
+            className={buttonClass}
             data-umami-event="newsletter-signup-submit"
             data-umami-event-source={source}
           >
