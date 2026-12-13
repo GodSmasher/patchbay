@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { revalidateTag } from 'next/cache'
+import { gunzipSync } from 'node:zlib'
 import { saveLeaderboardSnapshot, type LeaderboardSnapshot } from '@/lib/leaderboard-store'
 
 export const runtime = 'nodejs'
@@ -24,9 +25,18 @@ export async function POST(req: Request): Promise<Response> {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
   }
 
+  // Vercel's serverless request-body cap is ~4.5 MB. The full 19.7k
+  // sweep snapshot is ~6 MB uncompressed but ~400 KB gzipped, so accept
+  // a gzipped body when callers set content-encoding: gzip.
   let snapshot: LeaderboardSnapshot
   try {
-    snapshot = await req.json() as LeaderboardSnapshot
+    const encoding = req.headers.get('content-encoding')?.toLowerCase()
+    if (encoding === 'gzip') {
+      const buf = Buffer.from(await req.arrayBuffer())
+      snapshot = JSON.parse(gunzipSync(buf).toString('utf8')) as LeaderboardSnapshot
+    } else {
+      snapshot = await req.json() as LeaderboardSnapshot
+    }
   } catch {
     return NextResponse.json({ error: 'invalid-json' }, { status: 400 })
   }
