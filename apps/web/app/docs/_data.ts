@@ -459,6 +459,83 @@ The check registers a client with redirect_uri=http://127.0.0.1:33419/callback, 
     howToFix: `For auth-walled servers: no action needed. A future --auth flag will let you pass credentials for a deeper audit. For inconclusive probes: re-run with --json to see the raw snapshot (initializeOk, toolsListOk, rawErrors) and check whether the URL is correct, whether the transport is Streamable HTTP and whether the server actually serves MCP at this path.`,
   },
   {
+    id: 'authority-attestation-001',
+    title: 'Server advertises off-chain authority attestation',
+    severity: 'info',
+    oneLiner: 'MCP endpoint response headers advertise an authority-attestation signal (X-MCP-Authority DID, Link rel="authority-attestation" or rel="mcp-manifest").',
+    whatItMeans: `This is a POSITIVE finding, not a defect. The server attaches an off-chain attestation that lets clients distinguish an authoritative domain source from a scraper repackaging the same data. The headers patchbay recognises: X-MCP-Authority: did:web:<domain> (or another DID), Link: rel="authority-attestation" pointing at a signed document, Link: rel="mcp-manifest" pointing at /.well-known/mcp-manifest. First observed on jasswiki.ch (Swiss Jass Federation, did:web:jassverband.ch). These headers are not in the MCP spec yet. In high-stakes domains (medical, legal, financial, regulatory) clients need this signal to tell canonical sources from mirrors; AUTHORITY-ATTESTATION-001 surfaces servers that opted in. The grade is unaffected because the signal is surfaced at info level.`,
+    howToFix: `No fix required — this is a positive signal. To opt in on your own server, publish a signed authority attestation (a DID document on a domain you control, or a signed JSON-LD manifest) and advertise it with one of the three header patterns above. The signed document should pin the domain to the real-world entity whose data the server authoritatively represents.`,
+    spec: 'patchbay-original pattern (DID-based authority attestation)',
+    specUrl: 'https://patchbay-mcp.dev/methodology',
+  },
+  {
+    id: 'dual-resource-001',
+    title: 'Divergent Protected Resource Metadata sources',
+    severity: 'high',
+    oneLiner: 'The server advertises two Protected Resource Metadata documents that disagree on which authorization server issues tokens for this resource.',
+    whatItMeans: `The "Angelcam pattern": one authorization_servers list is delivered via the WWW-Authenticate challenge's resource_metadata= link, a different list is delivered via /.well-known/oauth-protected-resource. A client that discovers via the challenge obtains a token from AS-A; the server's token validator trusts AS-B. The two accept different audiences, scopes or token lifetimes, and a token obtained from the weaker AS can be presented to a resource whose stronger AS believed it was the only issuer. MCP spec 2025-06-18 says a server MUST advertise its PRM and clients MAY follow either path; RFC 9728 §3.3 reiterates that the challenge link is a pointer, not a shortcut around the well-known doc. A skew between the two is a token-confusion surface even without an attacker.`,
+    howToFix: `Serve one authoritative PRM document. If the WWW-Authenticate challenge carries a resource_metadata= link, point it at the exact same URL as /.well-known/oauth-protected-resource. If both must be served, generate them from one source and keep authorization_servers, scopes_supported and bearer_methods_supported byte-identical. A build-time snapshot test comparing both responses is the cheapest guard.`,
+    spec: 'RFC 9728 §3.3 + MCP authorization spec (2025-06-18)',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc9728#section-3.3',
+  },
+  {
+    id: 'session-binding-001',
+    title: 'MCP session ID is reused or has low entropy',
+    severity: 'high',
+    oneLiner: 'Two independent initialize calls returned the same Mcp-Session-Id, or a session ID shorter than 128 bits of equivalent entropy.',
+    whatItMeans: `MCP's streamable-http transport routes follow-up requests via Mcp-Session-Id. The transport does not define how that ID must be bound: it is the server's job to tie each ID to the principal that created it (bearer token, client credential, or the client-generated nonce from initialize) so it cannot be replayed from a different auth context. CVE-2026-52869 (MCP Python SDK) was exactly this gap: the SDK routed on session ID alone and did not re-verify the caller's bearer, so any principal who learned an ID could walk into the session.
+
+Patchbay sends two independent initialize calls and inspects the Mcp-Session-Id headers. High severity fires when both calls returned IDENTICAL IDs — session isolation is broken. Medium fires when IDs differ but at least one is shorter than 22 base64-safe characters (~128 bits) — guessable IDs turn a missing-auth bug into a session-hijack vector. Silent if the server does not use session IDs (other checks cover that posture).`,
+    howToFix: `Generate Mcp-Session-Id from a cryptographic RNG (at least 128 bits, base64url-encoded → 22 chars minimum) and store a server-side mapping from ID to the authenticated principal. Reject any request whose Authorization bearer does not match the principal the session was bound to at initialize. Do not derive the ID from client-controlled input. Rotate on authentication change.`,
+    spec: 'CVE-2026-52869 + MCP streamable-http transport',
+    specUrl: 'https://nvd.nist.gov/vuln/detail/CVE-2026-52869',
+  },
+  {
+    id: 'upstream-identity-bypass-001',
+    title: 'Server accepts client-supplied identity header without a real bearer',
+    severity: 'critical',
+    oneLiner: 'A tools/list call with ONLY a forged X-Upstream-User (or equivalent) header, no Authorization: Bearer, succeeded.',
+    whatItMeans: `Pattern first observed at scale in IBM ContextForge: CVE-2026-110278 and CVE-2026-110279 (CVSS 9.8 critical, both). The gateway was built to proxy requests to a backend MCP server with the gateway's own credentials, but when the client sent X-Upstream-User, the gateway forwarded that header as the identity to the backend instead of using the configured upstream credential. Setting X-Upstream-User: admin was enough for admin access.
+
+Patchbay probes any auth-required server by sending tools/list with ONLY a forged identity header and no bearer. A 200 response fires UPSTREAM-IDENTITY-BYPASS-001 critical — this is a cross-tenant access path. Silent on correct behaviour (401/403) or when the server did not require auth to begin with (the forged header could not distinguish the bug from a public-by-design posture).`,
+    howToFix: `Never derive identity from a client-supplied header. The MCP server's bearer validator is the only trust boundary; strip any X-Upstream-User, X-Forwarded-User, X-Remote-User or similar header on ingress before the request reaches your handler. If a gateway must forward identity to a backend, do it by exchanging the caller's verified bearer for an upstream token the backend validates independently (token exchange, RFC 8693), not by copying a header.`,
+    spec: 'CVE-2026-110278 + CVE-2026-110279 + OAuth 2.1 §5.2',
+    specUrl: 'https://nvd.nist.gov/vuln/detail/CVE-2026-110278',
+  },
+  {
+    id: 'src-shell-001',
+    title: 'MCP tool handler builds a shell command from user-controlled input',
+    severity: 'critical',
+    oneLiner: 'Source code passes argument-derived data into a shell sink (exec / spawn with shell / subprocess.run with shell=True / os.system / asyncio.create_subprocess_shell / eval / new Function) inside a registered tool handler.',
+    whatItMeans: `Fires only on directory targets (the hosted repo-scan reads the checked-out source, not a live endpoint). Patchbay's shell-exec probe locates each call site and records: whether the enclosing file registers an MCP tool, whether the first argument is a string literal or built up at runtime, whether a known sanitiser (shlex.quote, shell-quote, Number(), explicit allow-list) wraps it, and every identifier that flows into the string. Severity then follows the evidence:
+
+  critical  handler context + dynamic first arg + no sanitiser + at least one non-constant taint source — direct OS command injection.
+  high      sanitiser present but handler context + dynamic — depends on the sanitiser being correct.
+  low       dynamic but all taint sources are constants (build-time config) — still worth tightening.
+  info      literal-only first arg — surfaced for review, not grade-impacting.
+
+Tracks CWE-78 Improper Neutralization of Special Elements used in an OS Command; the sanitiser allow-list follows OWASP ASVS V5.3.4.`,
+    howToFix: `Prefer the arrayform of exec: execFile / spawn with (program, [...args]) or subprocess.run([...], shell=False). Pass arguments as list entries, never concatenate into a shell string. If a shell is truly required, shlex.quote (Python) or shell-quote (Node) EVERY interpolated value and keep the shell line literal. For numeric inputs, cast and range-check first. For paths, resolve against a fixed root with path.resolve + startsWith check.`,
+    spec: 'CWE-78 + OWASP ASVS V5.3.4',
+    specUrl: 'https://cwe.mitre.org/data/definitions/78.html',
+  },
+  {
+    id: 'src-dep-001',
+    title: 'Repository declares an MCP SDK in a known-vulnerable version range',
+    severity: 'high',
+    oneLiner: 'An MCP SDK dependency (or SDK-adjacent library) is pinned to or resolves to a version range intersecting a published CVE.',
+    whatItMeans: `Fires only on directory targets. Patchbay parses npm and PyPI manifests plus lockfiles, then matches each MCP SDK dependency against the embedded CVE catalogue (NVD CVE-2026-52869 MCP Python SDK session-binding gap, CVE-2026-25536 MCP TypeScript SDK, and further entries synced from the mcp-cve-project index). Severity:
+
+  high    lockfile resolves to a vulnerable version, OR the declared pin admits only vulnerable versions.
+  medium  declared range admits vulnerable versions but no lockfile is present (install outcome depends on registry state).
+  info    non-registry specs (workspace:, catalog:, file:, git+, latest, *) aggregated into one finding per repo.
+
+The matcher uses semver.intersects for npm (handles ||, hyphen ranges, >= loops) and PEP 440 for Python (handles ~=, ===, pre-releases). Stdio-only servers downgrade one level — both anchor CVEs are streamable-HTTP session bugs that stdio transport does not reach.`,
+    howToFix: `Bump the SDK to the first fixed version. For npm: npm install @modelcontextprotocol/sdk@latest and commit the updated package-lock.json. For Python: pip install -U mcp and re-pin in pyproject.toml / requirements.txt, then refresh the lockfile. After the bump re-run patchbay against the repo; the finding clears when the resolved version is at or above the fixed-in cut for every linked CVE.`,
+    spec: 'NVD CVE-2026-52869 + CVE-2026-25536 + mcp-cve-project index',
+    specUrl: 'https://nvd.nist.gov/vuln/detail/CVE-2026-52869',
+  },
+  {
     id: 'check-crashed',
     title: 'Check crashed internally',
     severity: 'info',
