@@ -11,13 +11,13 @@ import type {
 
 const GRADES: LeaderboardGrade[] = ['A', 'B', 'C', 'D', 'F']
 
-const COVERAGE_LABEL: Record<LeaderboardScanSource, { icon: string; text: string; title: string }> = {
-  'live-metadata+source': { icon: '✅', text: 'full', title: 'Live metadata probe plus static source audit of the linked repo' },
-  'live-metadata': { icon: '🔍', text: 'metadata', title: 'Live metadata only — repo not available or clone failed' },
-  'source': { icon: '📦', text: 'source', title: 'Static source audit only — the live URL was unreachable' },
-  'authenticated': { icon: '🔑', text: 'auth', title: 'Scanned with a user-submitted bearer token' },
-  'operator-verified': { icon: '👤', text: 'operator', title: 'Submitted by the server operator (verified ownership)' },
-  'unreachable': { icon: '🚨', text: 'unreachable', title: 'Not reachable during the last scan' },
+const COVERAGE_LABEL: Record<LeaderboardScanSource, { text: string; title: string }> = {
+  'live-metadata+source': { text: 'full', title: 'Live metadata probe plus static source audit of the linked repo' },
+  'live-metadata': { text: 'metadata', title: 'Live metadata only — repo not available or clone failed' },
+  'source': { text: 'source', title: 'Static source audit only — the live URL was unreachable' },
+  'authenticated': { text: 'auth', title: 'Scanned with a user-submitted bearer token' },
+  'operator-verified': { text: 'operator', title: 'Submitted by the server operator (verified ownership)' },
+  'unreachable': { text: 'unreachable', title: 'Not reachable during the last scan' },
 }
 
 function VerificationPills({ counts }: { counts: LeaderboardVerificationCounts | undefined }) {
@@ -70,8 +70,8 @@ function CoverageBadge({ entry }: { entry: LeaderboardEntry }) {
   if (!s) return <span className="text-ink-mute">—</span>
   const l = COVERAGE_LABEL[s]
   return (
-    <span title={l.title} className="text-ink-soft">
-      <span style={{ marginRight: '0.3rem' }}>{l.icon}</span>{l.text}
+    <span title={l.title} className="rounded-full border border-white/15 px-2 py-0.5 font-mono text-[10.5px] text-ink-soft">
+      {l.text}
     </span>
   )
 }
