@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { auditTarget, score, letterGrade } from '@patchbay-nebius/audit-core'
+import { auditTarget, score, overallGrade } from '@patchbay-nebius/audit-core'
 import type { AuditReport, Severity } from '@patchbay-nebius/audit-core'
 
 const DEFAULT_TARGETS = [
@@ -111,11 +111,15 @@ async function main() {
       results: results.map((r) => {
         const s = r.report?.summary
         const numericScore = s ? score(s) : undefined
+        const grade = r.report ? overallGrade(r.report.snapshot, r.report.summary) : undefined
         return {
           url: r.url,
           error: r.error,
+          // score stays numeric for backwards-compat; readers that need to
+          // know whether the target was reachable look at `grade` (which
+          // is 'unknown' when it wasn't) or at `remote.reachable`.
           score: numericScore,
-          grade: numericScore !== undefined ? letterGrade(numericScore) : undefined,
+          grade,
           summary: s,
           findings: r.report?.findings.map((f) => ({ id: f.id, severity: f.severity, confidence: f.confidence, title: f.title })) ?? [],
           remote: r.report?.snapshot.remote && {

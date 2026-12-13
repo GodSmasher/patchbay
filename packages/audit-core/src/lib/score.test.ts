@@ -1,9 +1,48 @@
 import { describe, expect, it } from 'vitest'
-import type { Severity } from '../types'
-import { gradeColor, letterGrade, score, WEIGHTS } from './score'
+import type { RemoteProbe, Severity, StdioProbe, TargetSnapshot } from '../types'
+import { gradeColor, isUnknownReachability, letterGrade, overallGrade, score, WEIGHTS } from './score'
 
 function summary(partial: Partial<Record<Severity, number>>): Record<Severity, number> {
   return { critical: 0, high: 0, medium: 0, low: 0, info: 0, ...partial }
+}
+
+function remoteSnapshot(remote: Partial<RemoteProbe> | undefined, target = 'https://example.com'): TargetSnapshot {
+  return {
+    kind: 'remote-url',
+    target,
+    capturedAt: '2026-12-13T00:00:00Z',
+    remote: remote && {
+      url: target,
+      reachable: false,
+      usesTls: true,
+      transport: 'unknown',
+      initializeOk: false,
+      toolsListOk: false,
+      authRequired: false,
+      tools: [],
+      rawErrors: [],
+      ...remote,
+    } as RemoteProbe,
+  }
+}
+
+function stdioSnapshot(stdio: Partial<StdioProbe> | undefined): TargetSnapshot {
+  return {
+    kind: 'stdio-command',
+    target: 'npx -y @foo/mcp',
+    capturedAt: '2026-12-13T00:00:00Z',
+    stdio: stdio && {
+      command: 'npx -y @foo/mcp',
+      binary: 'npx',
+      args: ['-y', '@foo/mcp'],
+      spawned: true,
+      initializeOk: false,
+      toolsListOk: false,
+      tools: [],
+      rawErrors: [],
+      ...stdio,
+    } as StdioProbe,
+  }
 }
 
 describe('score', () => {
@@ -88,8 +127,8 @@ describe('end-to-end grade mapping', () => {
 })
 
 describe('gradeColor', () => {
-  it('returns a hex colour for every grade', () => {
-    const grades = ['A+', 'A', 'B', 'C', 'D', 'F'] as const
+  it('returns a hex colour for every grade, including unknown', () => {
+    const grades = ['A+', 'A', 'B', 'C', 'D', 'F', 'unknown'] as const
     for (const g of grades) {
       expect(gradeColor(g)).toMatch(/^#[0-9a-f]{6}$/i)
     }
@@ -102,5 +141,88 @@ describe('gradeColor', () => {
 
   it('F is red', () => {
     expect(gradeColor('F').toLowerCase()).toContain('dc2626')
+  })
+
+  it('unknown is a neutral grey', () => {
+    expect(gradeColor('unknown').toLowerCase()).toBe('#737373')
+  })
+})
+
+describe('isUnknownReachability', () => {
+  it('remote-url with reachable=false is unknown', () => {
+    expect(isUnknownReachability(remoteSnapshot({ reachable: false }))).toBe(true)
+  })
+
+  it('remote-url with no remote probe at all is unknown', () => {
+    expect(isUnknownReachability(remoteSnapshot(undefined))).toBe(true)
+  })
+
+  it('remote-url with reachable=true is known', () => {
+    expect(isUnknownReachability(remoteSnapshot({ reachable: true }))).toBe(false)
+  })
+
+  it('stdio-command with no stdio probe is unknown', () => {
+    expect(isUnknownReachability(stdioSnapshot(undefined))).toBe(true)
+  })
+
+  it('stdio-command that never initialised AND never listed tools is unknown', () => {
+    expect(
+      isUnknownReachability(stdioSnapshot({ initializeOk: false, toolsListOk: false })),
+    ).toBe(true)
+  })
+
+  it('stdio-command that initialised ok is known even without tools/list', () => {
+    expect(
+      isUnknownReachability(stdioSnapshot({ initializeOk: true, toolsListOk: false })),
+    ).toBe(false)
+  })
+
+  it('directory target is always known', () => {
+    const snap: TargetSnapshot = {
+      kind: 'directory',
+      target: '/srv/mcp',
+      capturedAt: '2026-12-13T00:00:00Z',
+    }
+    expect(isUnknownReachability(snap)).toBe(false)
+  })
+})
+
+describe('overallGrade', () => {
+  it('non-reachable remote with zero findings is unknown, NOT A+', () => {
+    // This is the 163-A+-phantom bug the full-registry grade sweep
+    // surfaced: targets whose probe gave up produced empty summaries
+    // which collapsed to score=100 → A+. Must now be 'unknown'.
+    expect(overallGrade(remoteSnapshot({ reachable: false }), summary({}))).toBe('unknown')
+  })
+
+  it('reachable remote with zero findings is A+', () => {
+    expect(overallGrade(remoteSnapshot({ reachable: true }), summary({}))).toBe('A+')
+  })
+
+  it('reachable remote with one critical is C', () => {
+    expect(overallGrade(remoteSnapshot({ reachable: true }), summary({ critical: 1 }))).toBe('C')
+  })
+
+  it('non-reachable remote stays unknown even if a source-only probe fired a critical', () => {
+    // When the HTTP probe fails but a sibling source scan still emits
+    // findings (e.g. SRC-SHELL-001 from a submitted directory), the
+    // remote snapshot alone should not be used as an evidence basis.
+    // Live /scan combines signals downstream; here we only guard the
+    // remote-only case the sweep hit.
+    expect(
+      overallGrade(remoteSnapshot({ reachable: false }), summary({ critical: 1 })),
+    ).toBe('unknown')
+  })
+
+  it('stdio that initialised with one high is A', () => {
+    expect(
+      overallGrade(stdioSnapshot({ initializeOk: true, toolsListOk: true }), summary({ high: 1 })),
+    ).toBe('A')
+  })
+
+  it('stdio that failed to spawn with zero findings is unknown', () => {
+    expect(
+      overallGrade(stdioSnapshot({ spawned: false, initializeOk: false, toolsListOk: false }), summary({})),
+    ).toBe('unknown')
   })
 })
