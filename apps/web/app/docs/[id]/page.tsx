@@ -18,8 +18,21 @@ const VERIFICATION_PILL: Record<FindingVerification, string> = {
   'potential-fp': 'bg-neutral-500/10 text-ink-mute border-neutral-500/30',
 }
 
+// Base IDs for every documented check, plus the sub-IDs the scanner
+// emits for composite checks (HEADERS-001.0…11, RESOURCE-001.1…8).
+// All sub-IDs pre-render via the same getDoc() fallback so links from
+// reports resolve to the base check page instead of 404-ing.
+const COMPOSITE_SUB_IDS: Record<string, number[]> = {
+  'headers-001': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  'resource-001': [1, 2, 3, 4, 5, 6, 7, 8],
+}
 export function generateStaticParams() {
-  return DOCS.map((d) => ({ id: d.id }))
+  const base = DOCS.map((d) => ({ id: d.id }))
+  const subs: Array<{ id: string }> = []
+  for (const [baseId, nums] of Object.entries(COMPOSITE_SUB_IDS)) {
+    for (const n of nums) subs.push({ id: `${baseId}.${n}` })
+  }
+  return [...base, ...subs]
 }
 
 export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {

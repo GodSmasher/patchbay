@@ -546,5 +546,17 @@ The matcher uses semver.intersects for npm (handles ||, hyphen ranges, >= loops)
 ]
 
 export function getDoc(id: string): DocEntry | undefined {
-  return DOCS.find((d) => d.id === id)
+  const lower = id.toLowerCase()
+  const exact = DOCS.find((d) => d.id === lower)
+  if (exact) return exact
+  // Scanner emits sub-IDs like "headers-001.11" or "resource-001.2" for
+  // the individual findings inside a composite check. The docs page is
+  // only authored for the base check — fall back to it so links from
+  // reports don't 404.
+  const dotIdx = lower.indexOf('.')
+  if (dotIdx > 0) {
+    const base = lower.slice(0, dotIdx)
+    return DOCS.find((d) => d.id === base)
+  }
+  return undefined
 }
