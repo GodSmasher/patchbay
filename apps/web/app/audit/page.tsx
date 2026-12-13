@@ -159,7 +159,7 @@ export default function AuditPage() {
           <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end">
             <div>
               <p className="max-w-md text-[17px] leading-relaxed text-ink-soft">
-                Paste the endpoint URL. 38 checks run server-side and you get the grade, the top
+                Paste the endpoint URL. 43 checks run server-side and you get the grade, the top
                 findings and a shareable report — no sign-up, no install.
               </p>
 
@@ -203,7 +203,7 @@ export default function AuditPage() {
               )}
             </div>
 
-            {/* Snapshot from the 2026-11-24 full-registry sweep, rescanned weekly. */}
+            {/* Snapshot from the 2026-12-12 full-registry grade sweep (19,705 live_mcp URLs). */}
             <dl className="-mx-5 flex gap-3 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
               <div className="g-glass flex-none rounded-2xl p-4 lg:w-auto" style={{ width: 160 }}>
                 <dt className="sr-only">public servers crawled</dt>
