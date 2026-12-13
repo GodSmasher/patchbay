@@ -536,6 +536,18 @@ The matcher uses semver.intersects for npm (handles ||, hyphen ranges, >= loops)
     specUrl: 'https://nvd.nist.gov/vuln/detail/CVE-2026-52869',
   },
   {
+    id: 'src-git-secret-001',
+    title: 'Secret in git history but not in HEAD',
+    severity: 'critical',
+    oneLiner: 'A credential pattern (OpenAI, AWS, GitHub, Slack, or a generic 32-hex key/token assignment) was introduced in some past commit and is no longer in the working tree — still recoverable with git log -p or git show.',
+    whatItMeans: `Fires only on directory targets. After the working-tree walk completes, patchbay runs the repo's .git through a bounded git-history scan (default: up to 500 commits, 512 KiB of diff per commit, 50 total hits). Each added line (a "+" line in the unified diff) is matched against the same secret regex set that drives SECRET-001, with the same placeholder-token filter (example, sample, your-key, fake, fixture, mock). A hit is reported ONLY when the exact pattern + match is not already present in the current secretHits — that ensures SECRET-001 covers live leaks and SRC-GIT-SECRET-001 covers "rotated out of HEAD, still in history".
+
+GitHub's own guidance on leaked credentials is unambiguous: a secret pushed to a public (or private-but-shared) repo is considered compromised the moment it reaches the remote, and deleting it in a follow-up commit is NOT a fix. Anyone with repo access, any past CI build, any mirror and any clone retain the value. Patchbay flags this at critical with high confidence because the reproduction is deterministic (git show <sha>), the remediation is well known (rotate then git filter-repo / BFG), and the finding is false-positive-resistant (placeholder filter runs on both the token and the diff line).`,
+    howToFix: `Rotate the leaked credential first. Assume it has been read and treat it as public — you cannot trust the window between leak and rotation. Then rewrite history so the raw value is no longer reachable from any ref: git filter-repo --invert-paths --path <file>, or a BFG run. Force-push every ref, and ask every collaborator to re-clone (an existing clone still has the secret in its local objects). If the repository is on GitHub, open a support ticket to purge cached commit views, and rotate any CI secrets that were set from that value.`,
+    spec: 'GitHub "Removing sensitive data from a repository" + GitLab "Secrets detection — rotation guidance"',
+    specUrl: 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository',
+  },
+  {
     id: 'check-crashed',
     title: 'Check crashed internally',
     severity: 'info',

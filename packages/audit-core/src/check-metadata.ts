@@ -321,6 +321,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Open the manifest file at the reported path (`package.json`, `pyproject.toml`, `requirements*.txt`). If the finding names a lockfile-resolved version, inspect the lockfile (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`) to confirm the version is inside the CVE\'s vulnerable range. If only the declared spec is named, no lockfile was found next to the manifest; a fresh install could resolve the range to a patched version.',
     remediation: 'Upgrade the named dependency to the patched release named in the fix field, lockfile included (run `npm install` / `uv lock --upgrade-package <name>` / `poetry update <name>`). For long-lived deployments, add a CI check that rejects a resolved version inside the vulnerable range on every dependency update.',
   },
+  'SRC-GIT-SECRET-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'Run `git show <sha>` with the full commit hash named in the evidence. The reported pattern (openai-key, aws-access-key, github-token, slack-bot-token, or generic-hex-secret) will appear on a `+` line in the diff for the named path. The token is no longer in the current HEAD, so `grep` over the working tree will not find it — only the history scan does.',
+    remediation: 'Rotate the credential first (assume it is public the moment it was pushed). Then rewrite history to drop the value from every reachable commit — `git filter-repo --invert-paths --path <file>` or BFG — and force-push. Have all collaborators re-clone; stale clones and any CI run logs still carry the leak until the retention window expires. For GitHub, ask Support to purge cached views of the affected commits.',
+  },
 
   // ===== META =====
   'PROBE-001': {

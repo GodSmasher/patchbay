@@ -3,6 +3,7 @@ import { extname, join, relative, resolve, basename } from 'node:path'
 import type { DependencyManifest, DirectoryProbe, ShellExecCallSite, TargetSnapshot } from '../types'
 import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
+import { probeGitHistory, type GitHistoryProbeOptions } from './git-history'
 
 // Tightened secret detectors (unchanged from v0.14).
 // Real OpenAI keys are `sk-<48 chars of base62>` or `sk-proj-<base62>`;
@@ -116,6 +117,15 @@ function isCorpusPath(rel: string): boolean {
 export interface DirectoryProbeOptions {
   maxFiles?: number
   maxBytesPerFile?: number
+  /**
+   * When true (default), probe the repo's git history for secrets that
+   * have been committed and later removed from the working tree (powers
+   * SRC-GIT-SECRET-001). Skip by setting to false for throw-away scans
+   * or when the caller knows the repo is a submodule / lives outside
+   * the directory.
+   */
+  probeGitHistory?: boolean
+  gitHistory?: GitHistoryProbeOptions
 }
 
 export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): TargetSnapshot {
@@ -312,6 +322,17 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
     depManifests.push(parsed)
   }
   if (depManifests.length > 0) probe.dependencyManifests = depManifests
+
+  // Git-history secret scan — opt-out, default-on. We run this AFTER
+  // the working-tree walk has collected its secretHits so the history
+  // probe can dedupe against them (a live HEAD leak is SECRET-001, not
+  // a history ghost). Probe failures are recorded in gitHistoryProbe
+  // so a quiet pass is distinguishable from "git wasn't there".
+  if (opts.probeGitHistory !== false) {
+    const gh = probeGitHistory(rootAbs, probe.secretHits, opts.gitHistory)
+    if (gh.gitHistorySecretHits) probe.gitHistorySecretHits = gh.gitHistorySecretHits
+    if (gh.gitHistoryProbe) probe.gitHistoryProbe = gh.gitHistoryProbe
+  }
 
   for (const candidate of ['scopes.json', 'auth/scopes.json', 'src/auth/scopes.json']) {
     try {

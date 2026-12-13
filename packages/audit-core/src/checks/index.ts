@@ -39,6 +39,7 @@ import { scope002 } from './scope-002'
 import { secret001 } from './secret-001'
 import { secret002 } from './secret-002'
 import { srcDep001 } from './src-dep-001'
+import { srcGitSecret001 } from './src-git-secret-001'
 import { srcShell001 } from './src-shell-001'
 import { transport001 } from './transport-001'
 import { transport002 } from './transport-002'
@@ -87,6 +88,7 @@ export const ALL_CHECKS: Check[] = [
   probe001,
   srcShell001,
   srcDep001,
+  srcGitSecret001,
 ]
 
 export {
@@ -116,5 +118,5 @@ export {
   oauthRevocation001,
   sdkCve001,
   resource001,
-  probe001, redirect001, redirect002, scope001, scope002, secret001, secret002, srcDep001, srcShell001, transport001, transport002,
+  probe001, redirect001, redirect002, scope001, scope002, secret001, secret002, srcDep001, srcGitSecret001, srcShell001, transport001, transport002,
 }

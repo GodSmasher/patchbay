@@ -383,6 +383,41 @@ export interface DirectoryProbe {
   root: string
   files: Array<{ path: string; snippet?: string }>
   secretHits: Array<{ path: string; line: number; pattern: string; match: string }>
+  /**
+   * Secrets present in the repository's git history but no longer in
+   * the current working tree. A commit that added an OpenAI key and
+   * then rotated it out two commits later is still recoverable from
+   * `git log -p`, so a secret rotation without a history rewrite is
+   * NOT a fix. Powers SRC-GIT-SECRET-001.
+   *
+   * Populated only when the repo root contains a real `.git` directory
+   * AND `git` is on PATH AND the walk didn't trip `maxBytesPerDiff`.
+   * Each hit records the commit SHA (full, 40 chars), the ISO 8601
+   * commit date, the committer email, the file path, the diff hunk
+   * line number and the raw regex match (same shape as `secretHits`).
+   * Current-tree hits are not duplicated here — they live in
+   * `secretHits` and surface as SECRET-001.
+   */
+  gitHistorySecretHits?: Array<{
+    commit: string
+    committedAt: string
+    authorEmail?: string
+    path: string
+    line: number
+    pattern: string
+    match: string
+  }>
+  /**
+   * Diagnostic: how the history probe exited. Lets the check tell
+   * "no history hits" (`probed`) from "could not probe" (every other
+   * value) so a quiet pass isn't read as a clean one.
+   */
+  gitHistoryProbe?: {
+    outcome: 'probed' | 'no-git-dir' | 'no-git-binary' | 'error' | 'truncated'
+    commitsScanned?: number
+    commitsSkipped?: number
+    reason?: string
+  }
   envVarsUsed: string[]
   secretEnvVarsUsed: string[]
   hasRefreshTokenPath: boolean
