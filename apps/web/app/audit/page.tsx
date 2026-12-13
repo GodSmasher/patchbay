@@ -63,19 +63,21 @@ export default function AuditPage() {
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' })
   const [cohort, setCohort] = useState<CohortStats | null>(null)
 
-  // Pull live cohort stats from the leaderboard snapshot so the three
-  // stat tiles track the actual weekly re-scan rather than a hard-coded
-  // snapshot. One shot on mount; the snapshot is cached at the edge.
+  // Stat tiles read the committed full-grade-sweep snapshot directly
+  // (apps/web/public/dashboard/grade-stats.json). This bypasses the
+  // KV-backed /api/leaderboard so the cards populate even when the
+  // leaderboard snapshot has not been uploaded for a given deploy.
   useEffect(() => {
     let cancelled = false
-    fetch('/api/leaderboard')
+    fetch('/dashboard/grade-stats.json')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (cancelled || !d) return
-        const entries: Array<{ grade?: string }> = d.entries || []
-        const graded = entries.filter((e) => e.grade && e.grade !== 'unreachable').length
-        const dOrF = entries.filter((e) => e.grade === 'D' || e.grade === 'F').length
-        setCohort({ total: d.cohortSize ?? entries.length, graded, dOrF })
+        setCohort({
+          total: d.cohortSize ?? d.reachable ?? 0,
+          graded: d.graded ?? 0,
+          dOrF: d.dOrF ?? 0,
+        })
       })
       .catch(() => { /* leave null → tiles show "…" */ })
     return () => { cancelled = true }
