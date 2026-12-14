@@ -282,6 +282,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'SHADOW-001',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP09 (Tool-name shadowing / confusion); patchbay-original in-list duplicate detector',
+    confidence: 'HIGH',
+  },
+  {
     check: 'SRC-DEP-001',
     category: 'Vulnerability',
     primarySource: 'NVD CVE-2026-52869 (Python SDK) + CVE-2026-25536 (TypeScript SDK) + manifest-level version matching',

@@ -109,6 +109,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of x-request-id, request-id, x-correlation-id, x-amzn-requestid, x-amzn-trace-id, x-trace-id, x-b3-traceid, traceparent, cf-ray, x-vercel-id, x-github-request-id, x-datadog-trace-id, x-cloud-trace-context is present, and the server exposes write-shaped tools, there is no identifier that ties the call to any log line.',
     remediation: 'Emit x-request-id (de facto standard, UUID or hex) or W3C traceparent per response. Available as middleware in every mainstream framework. Log the same identifier alongside every tool invocation so an incident responder can search it after the fact.',
   },
+  'SHADOW-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (tool catalog / name namespace)'],
+    reproductionSteps: 'POST tools/list to {{target}}. Normalise each tool name by lowercasing and stripping every non-alphanumeric character. If two or more distinct raw names collapse to the same normalised key (e.g. read_file + readFile → readfile), the server exposes a tool-name collision. Clients that route by name cannot pick one deterministically; the model picks by description.',
+    remediation: 'Rename the colliding tools so each has a unique canonical form. Pick one casing convention (MCP community default is snake_case) and apply it across the whole tool list. If a duplicate exists as a back-compat alias for an older client, remove it once clients have migrated.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {

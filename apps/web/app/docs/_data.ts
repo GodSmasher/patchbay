@@ -145,6 +145,37 @@ A correctly configured server returns 401.`,
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
   },
   {
+    id: 'shadow-001',
+    title: 'Multiple tools share a normalised name (routing ambiguity)',
+    severity: 'medium',
+    oneLiner: 'Two or more tools on the same server collapse to the same normalised key (e.g. read_file and readFile both normalise to readfile). An MCP client that routes by name cannot pick one reliably.',
+    whatItMeans: `MCP clients and the model behind them pick a tool by matching the user's intent against the tool list. Most clients route by exact name first. When two names normalise to the same key, exact match stops working — the client has to fall back to picking by description, and the model behind it picks the one whose description sounds most relevant to the current step.
+
+That is a problem when the collision pairs a read-shape with a write-shape. If a server exposes both delete_user and deleteUser, the model may route "clean up test accounts" to the one with the more encouraging description rather than the one the operator intended. The destructive branch of the pair wins because the model does not see the pair as a pair.
+
+This check normalises each tool name by lowercasing and stripping every non-alphanumeric character:
+
+  read_file   →  readfile
+  readFile    →  readfile
+  read-file   →  readfile
+  ReadFile    →  readfile
+  READ.FILE   →  readfile
+
+If two or more distinct raw names in one server's tools/list collapse to the same key, the finding fires. Severity is high when at least one colliding name contains a heavy-write verb (delete, transfer, send, post, publish, cancel, refund, revoke, …) and medium otherwise.
+
+This check only looks inside one server's own tool list. It does not compare one server's names against another server's names and does not match against any brand allowlist.`,
+    howToFix: `Pick one casing convention and apply it across the whole tool list. MCP community default is snake_case; whichever you pick, the fix is to remove the duplicates:
+
+  tools:
+    - name: read_file     (keep)
+    - name: readFile      (remove, was an alias)
+    - name: read-file     (remove)
+
+If a duplicate exists on purpose as a back-compat alias for an older client, mark it deprecated in the description and remove it once every client you know of has migrated.`,
+    spec: 'OWASP MCP Top 10 MCP09',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
     id: 'audit-001',
     title: 'No request-id or trace header (tool invocations cannot be audited)',
     severity: 'medium',
