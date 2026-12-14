@@ -13,6 +13,7 @@ import { auth007 } from './auth-007'
 import { headers001 } from './headers-001'
 import { identity001 } from './identity-001'
 import { identity002 } from './identity-002'
+import { impersonation002 } from './impersonation-002'
 import { implicit001 } from './implicit-001'
 import { iss001 } from './iss-001'
 import { jwtAlg001 } from './jwt-alg-001'
@@ -105,6 +106,7 @@ export const ALL_CHECKS: Check[] = [
   cors001,
   stream001,
   rate001,
+  impersonation002,
 ]
 
 export {
@@ -115,6 +117,7 @@ export {
   headers001,
   identity001,
   identity002,
+  impersonation002,
   implicit001,
   iss001,
   jwtAlg001,

@@ -156,6 +156,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'IMPERSONATION-002',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP07 (Insufficient Authentication / server identity); strict namespace-ownership, no edit distance',
+    confidence: 'HIGH',
+  },
+  {
     check: 'IMPLICIT-001',
     category: 'OAuth',
     primarySource: 'OAuth 2.1 §3.1.2 implicit grant removal',

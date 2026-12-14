@@ -133,6 +133,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, x-ratelimit-used, x-ratelimit-resource, retry-after is present, and the server exposes write-shaped tools, there is no signal for a client to back off against.',
     remediation: 'Emit the draft-ietf-httpapi-ratelimit-headers on every response: ratelimit-limit, ratelimit-remaining, ratelimit-reset. On 429 set retry-after. Available as middleware in nginx (limit_req_zone), Cloudflare Rate Limiting, express-rate-limit, FastAPI slowapi.',
   },
+  'IMPERSONATION-002': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}} (serverInfo identity)'],
+    reproductionSteps: 'Run initialize against {{target}} and read serverInfo.name. Tokenise it on non-alphanumerics and check whether any token EXACTLY matches a reserved brand (openai, github, slack, shopify, ...). If it does, and the name either equals the brand verbatim or carries an "official"/"verified"/"by X" claim, and the host is not a subdomain of one of that brand`s owned apex domains, the server is claiming an identity it does not control.',
+    remediation: 'Rename the server so it does not pass itself off as the brand. A legitimate third-party wrapper is fine as "brand wrapper" or "unofficial brand tools"; it is NOT fine as "Official brand" or just "brand". If the server really is run by the brand, host it on one of the brand`s own apex domains.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {
