@@ -11,7 +11,7 @@ const RECENT_POSTS = POSTS
   .sort((a, b) => b.date.localeCompare(a.date))
   .slice(0, 4)
 
-interface CohortStats { total: number; graded: number; dOrF: number }
+interface CohortStats { total: number; graded: number; dOrF: number; heavyWriteNoAuth: number }
 
 interface TopFinding {
   id: string
@@ -77,6 +77,7 @@ export default function AuditPage() {
           total: d.cohortSize ?? d.reachable ?? 0,
           graded: d.graded ?? 0,
           dOrF: d.dOrF ?? 0,
+          heavyWriteNoAuth: d.authGap?.heavyWriteNoAuth ?? 0,
         })
       })
       .catch(() => { /* leave null → tiles show "…" */ })
@@ -204,6 +205,10 @@ export default function AuditPage() {
             </div>
 
             {/* Snapshot from the 2026-12-12 full-registry grade sweep (19,705 live_mcp URLs). */}
+            {/* Headline card is heavyWriteNoAuth, not dOrF: the actionable */}
+            {/* finding is "server exposes mutating tools with no OAuth", */}
+            {/* not the aggregate grade. Dec 2026 feedback from a security */}
+            {/* lead: lead with the number they can't wave away. */}
             <dl className="-mx-5 flex gap-3 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:overflow-visible lg:px-0">
               <div className="g-glass flex-none rounded-2xl p-4 lg:w-auto" style={{ width: 160 }}>
                 <dt className="sr-only">public servers crawled</dt>
@@ -216,8 +221,13 @@ export default function AuditPage() {
                 <dd className="mt-1 text-xs text-ink-soft">graded (reachable)</dd>
               </div>
               <div className="g-glass g-tint-o flex-none rounded-2xl p-4 lg:w-auto" style={{ width: 160 }}>
-                <dt className="sr-only">D or F grade</dt>
-                <dd className="font-display text-4xl leading-none text-[#ffb38a] tabular-nums">{fmt(cohort?.dOrF)}</dd>
+                <dt className="sr-only">heavy-write tools, no OAuth</dt>
+                <dd className="font-display text-4xl leading-none text-[#ffb38a] tabular-nums">{fmt(cohort?.heavyWriteNoAuth)}</dd>
+                <dd className="mt-1 text-xs text-ink-soft">heavy-write tools, no OAuth</dd>
+              </div>
+              <div className="g-glass flex-none rounded-2xl p-4 lg:w-auto" style={{ width: 160 }}>
+                <dt className="sr-only">grade D or F</dt>
+                <dd className="font-display text-4xl leading-none tabular-nums">{fmt(cohort?.dOrF)}</dd>
                 <dd className="mt-1 text-xs text-ink-soft">carry grade D or F</dd>
               </div>
             </dl>

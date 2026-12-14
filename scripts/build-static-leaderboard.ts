@@ -75,6 +75,25 @@ for (const r of reachable) {
 const graded = GRADES.reduce((n, g) => n + gradeDistribution[g], 0)
 const dOrF = gradeDistribution.D + gradeDistribution.F
 
+// AUTH-001 severity breakdown. The check is three-tier (critical for
+// heavy-write tools, high for ambiguous-mutation tools, info for every
+// documented public read-only posture), so the top-line AUTH-001 count
+// in checkCounts is dominated by info-level fires on legitimate public
+// servers. The HEADLINE auth-gap number is critical + high: servers
+// actually exposing a mutating surface without OAuth.
+let authGapCritical = 0
+let authGapHigh = 0
+let authGapInfo = 0
+for (const r of reachable) {
+  for (const f of r.findings) {
+    if (f.id !== 'AUTH-001') continue
+    if (f.severity === 'critical') authGapCritical++
+    else if (f.severity === 'high') authGapHigh++
+    else if (f.severity === 'info') authGapInfo++
+  }
+}
+const authGap = authGapCritical + authGapHigh
+
 const stats = {
   capturedAt,
   cohortSize: totalTargets,
@@ -84,7 +103,17 @@ const stats = {
   graded,
   dOrF,
   gradeDistribution,
-  note: 'Only remote.reachable=true results count as graded. Non-reachable targets that happened to receive a vacuous A+ (no findings produced because the probe never completed) are excluded — grading-bug tracked separately.',
+  // The headline number for the Dec 2026 posture: live MCP endpoints
+  // that expose heavy-write tools (send_/delete_/charge_/update_/create_)
+  // with no OAuth required. Every one of these graded C or below on the
+  // live sweep; this is the finding a security lead can act on.
+  authGap: {
+    heavyWriteNoAuth: authGapCritical,
+    ambiguousWriteNoAuth: authGapHigh,
+    publicReadOnlyInfo: authGapInfo,
+    total: authGap,
+  },
+  note: 'Only remote.reachable=true results count as graded. Non-reachable targets that happened to receive a vacuous A+ (no findings produced because the probe never completed) are excluded — grading-bug tracked separately. authGap.heavyWriteNoAuth is the headline AUTH-001-critical count; publicReadOnlyInfo is AUTH-001 fires that the check deliberately downgraded (ai-catalog.json / RFC 9728 PRM no-OAuth / readOnly tool annotations / auto-detected read-only catalog / platform-IAM host).',
 }
 mkdirSync(dirname(statsOut), { recursive: true })
 writeFileSync(statsOut, JSON.stringify(stats, null, 2) + '\n', 'utf8')
