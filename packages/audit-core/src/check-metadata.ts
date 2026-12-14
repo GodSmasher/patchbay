@@ -103,6 +103,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Fetch the AS JWKS and pick an RSA signing key. Re-encode it as SPKI PEM. Sign HS256(signingInput, pem) where signingInput is "<base64url header>.<base64url payload>", header = {"alg":"HS256","kid":"<the key id>","typ":"JWT"}. POST tools/list with that bearer. A verifier that does not pin alg per key will accept it.',
     remediation: 'Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). CVE-2016-5431 class.',
   },
+  'AUDIT-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)', '{{target}} (incident response / audit trail)'],
+    reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of x-request-id, request-id, x-correlation-id, x-amzn-requestid, x-amzn-trace-id, x-trace-id, x-b3-traceid, traceparent, cf-ray, x-vercel-id, x-github-request-id, x-datadog-trace-id, x-cloud-trace-context is present, and the server exposes write-shaped tools, there is no identifier that ties the call to any log line.',
+    remediation: 'Emit x-request-id (de facto standard, UUID or hex) or W3C traceparent per response. Available as middleware in every mainstream framework. Log the same identifier alongside every tool invocation so an incident responder can search it after the fact.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {

@@ -145,6 +145,34 @@ A correctly configured server returns 401.`,
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
   },
   {
+    id: 'audit-001',
+    title: 'No request-id or trace header (tool invocations cannot be audited)',
+    severity: 'medium',
+    oneLiner: 'The server exposes write-shaped tools but its HTTP responses carry no per-request or per-trace identifier, so operators cannot correlate a specific tool invocation to a log line.',
+    whatItMeans: `Every destructive action deserves an audit trail. The minimum ingredient is a per-request identifier that the server returns on its response AND writes alongside the same call in its own logs. With it, an operator who sees "did something call delete_user today?" can grep one id across the whole stack. Without it, they cannot.
+
+This check reads the response headers from the server's first reachable response (the initialize call, or the 401 that fronts auth) and looks for any of the common identifiers:
+
+  x-request-id, request-id, x-correlation-id
+  x-amzn-requestid, x-amzn-trace-id, x-trace-id, x-b3-traceid, traceparent, tracestate
+  x-cloud-trace-context, x-datadog-trace-id
+  cf-ray, x-vercel-id, x-azure-ref, x-github-request-id
+
+If none of those is set AND the server exposes at least one write-shaped tool, the finding fires. Severity is medium when the server has a heavy-write tool (delete, transfer, post, publish, pay, refund, revoke, …) and low when the only write-shaped tools are scaffolding (start_app, run_example, …). Servers with only read-shaped tools are silent, because there is no destructive action to audit.
+
+A reverse proxy can strip headers that the application emitted. That is why confidence is medium — the scanner can only see what crosses the wire.`,
+    howToFix: `Emit x-request-id (de facto standard, a UUID or hex string per response) or W3C traceparent (RFC 9411, OpenTelemetry). Most frameworks ship this as middleware:
+
+  Express:   app.use(require("express-request-id")())
+  Fastify:   app.register(require("fastify-request-id"))
+  Starlette: app.add_middleware(RequestIDMiddleware)
+  Go chi:    r.Use(middleware.RequestID)
+
+Then log the same identifier alongside every tool call so a reader can search it after the fact. If a reverse proxy strips the id, add the x-request-id middleware at the edge too.`,
+    spec: 'OWASP MCP Top 10 MCP08',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
     id: 'jwt-alg-002',
     title: 'Server accepts HS256 JWT signed with RSA public key (alg confusion)',
     severity: 'critical',
