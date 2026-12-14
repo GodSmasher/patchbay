@@ -11,17 +11,19 @@
 // bumps the per-test timeout.
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 
 const PKG_DIR = resolve(__dirname, '..')
 const ROOT = resolve(__dirname, '../../..')
+const CORE_DIR = resolve(ROOT, 'packages/audit-core')
 
 const SKIP_PACKAGED = process.env.SKIP_PACKAGED_CLI_TEST === '1'
 
 let tarball = ''
+let coreTarball = ''
 let installDir = ''
 
 const TIMEOUT_MS = 120_000
@@ -41,20 +43,26 @@ beforeAll(() => {
     })
   }
 
-  // 2. npm pack to produce the tarball.
-  const packOut = execFileSync('npm', ['pack', '--json'], {
-    cwd: PKG_DIR,
-    encoding: 'utf8',
-  })
-  const entries = JSON.parse(packOut) as Array<{ filename: string }>
-  const filename = entries[0]?.filename ?? ''
-  if (!filename) throw new Error(`npm pack returned no filename: ${packOut}`)
-  tarball = resolve(PKG_DIR, filename)
+  // 2. npm pack both packages. The scanner comes from THIS checkout, not from
+  // the registry: installing only the CLI tarball pulls whatever audit-core
+  // is published, and then this suite tests a combination nobody ships
+  // (review 2026-12-14: published 0.15.1 lacked fixes the branch already had).
+  const pack = (dir: string): string => {
+    const out = execFileSync('npm', ['pack', '--json'], { cwd: dir, encoding: 'utf8' })
+    const filename = (JSON.parse(out) as Array<{ filename: string }>)[0]?.filename ?? ''
+    if (!filename) throw new Error(`npm pack returned no filename: ${out}`)
+    return resolve(dir, filename)
+  }
+  if (!existsSync(join(CORE_DIR, 'dist', 'index.js'))) {
+    execFileSync('npm', ['run', 'build', '--workspace', '@patchbay-nebius/audit-core'], { cwd: ROOT, stdio: 'inherit' })
+  }
+  tarball = pack(PKG_DIR)
+  coreTarball = pack(CORE_DIR)
 
-  // 3. Create a fresh install dir and `npm install` the tarball.
+  // 3. Create a fresh install dir and `npm install` both tarballs.
   installDir = mkdtempSync(join(tmpdir(), 'patchbay-audit-installed-'))
   writeFileSync(join(installDir, 'package.json'), JSON.stringify({ name: 'host', private: true }), 'utf8')
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', '--silent', tarball], {
+  execFileSync('npm', ['install', '--no-audit', '--no-fund', '--silent', coreTarball, tarball], {
     cwd: installDir,
     stdio: 'inherit',
   })
@@ -96,6 +104,24 @@ describe.skipIf(SKIP_PACKAGED)('patchbay-audit installed-binary smoke test', () 
     expect(r.stderr).toContain('no such directory')
   })
 
+  it('runs against the scanner from this checkout, and the CLI accepts that version', () => {
+    const read = (p: string) => JSON.parse(readFileSync(p, 'utf8')) as { version: string; dependencies?: Record<string, string> }
+    const installed = read(join(installDir, 'node_modules', '@patchbay-nebius', 'audit-core', 'package.json')).version
+    const here = read(join(CORE_DIR, 'package.json')).version
+    expect(installed).toBe(here)
+    // The published CLI resolves the scanner by this range. If the scanner's
+    // version moves and the range does not, users get an older scanner.
+    const range = read(join(PKG_DIR, 'package.json')).dependencies?.['@patchbay-nebius/audit-core'] ?? ''
+    const [major, minor] = here.split('.')
+    expect(range).toBe(`^${major}.${minor}.0`)
+  })
+
+  it('--stdio with a missing command under --ci: exits 3, no Node stack', () => {
+    const r = spawnSync(pickBin(), ['--stdio=patchbay-definitely-not-a-command-xyz', '--ci'], { encoding: 'utf8', timeout: 20_000 })
+    expect(r.status).toBe(3)
+    expect(r.stderr).not.toContain('node:events')
+  })
+
   it('help prints to stdout', () => {
     const r = spawnSync(pickBin(), ['help'], { encoding: 'utf8', timeout: 10_000 })
     expect(r.status).toBe(0)
@@ -110,4 +136,5 @@ import { afterAll } from 'vitest'
 afterAll(() => {
   if (installDir) rmSync(installDir, { recursive: true, force: true })
   if (tarball) rmSync(tarball, { force: true })
+  if (coreTarball) rmSync(coreTarball, { force: true })
 })

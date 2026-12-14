@@ -202,4 +202,29 @@ describe('patchbay-audit CLI', () => {
     const matches = r.stderr.match(/patchbay-audit help/g) ?? []
     expect(matches.length).toBe(1)
   })
+
+  it('--help after a target shows help instead of starting a scan', () => {
+    const r = run(['https://example.invalid/mcp', '--help'])
+    expect(r.status).toBe(0)
+    expect(r.stdout).toContain('Usage:')
+  })
+
+  it('empty flag value (--auth=): exits 2 instead of auditing without the credential', () => {
+    const r = run(['--auth=', 'https://example.invalid/mcp'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('--auth needs a value')
+  })
+
+  it('--only-verified with a different --only-tier: exits 2', () => {
+    const r = run(['--only-verified', '--only-tier=potential-fp', 'https://example.invalid/mcp'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('filter conflict')
+  })
+
+  it('--stdio with a command that does not exist under --ci: exits 3 with one line, no stack', () => {
+    const r = run(['--stdio=patchbay-definitely-not-a-command-xyz', '--ci'])
+    expect(r.status).toBe(3)
+    expect(r.stderr).toContain('target was not reached')
+    expect(r.stderr).not.toContain('node:events')
+  })
 })

@@ -98,7 +98,8 @@ const COLOR_MODES = ['auto', 'always', 'never'] as const
 export async function main(argv: string[] = process.argv.slice(2)) {
   const first = argv[0]
 
-  if (!first || first === 'help' || first === '--help' || first === '-h') {
+  // --help wins wherever it stands: `patchbay-audit <dir> --help` must not start a scan.
+  if (!first || first === 'help' || argv.includes('--help') || argv.includes('-h')) {
     process.stdout.write(HELP + '\n')
     process.exit(0)
   }
@@ -112,8 +113,8 @@ export async function main(argv: string[] = process.argv.slice(2)) {
     const i = issues[0]!
     if (i.kind === 'missing-value') {
       usageError(
-        `${i.flag} needs a value. Write it as ${i.flag}=<value>, not "${i.flag} <value>" ` +
-          `(bare values after a flag get picked up as the audit target).`,
+        `${i.flag} needs a value. Write it as ${i.flag}=<value>; a space after the flag or an empty value ` +
+          `(for example an unset shell variable) does not count.`,
       )
     } else if (i.kind === 'unknown-short-flag') {
       usageError(`unknown short flag: ${i.flag}. Use \`--help\` for the long form.`)
@@ -224,6 +225,9 @@ async function audit(args: string[]) {
     onlyTier = onlyTierRaw as VerificationTier
   } else if (onlyVerified) {
     onlyTier = 'source-confirmed'
+  }
+  if (onlyVerified && onlyTierRaw && onlyTierRaw !== 'source-confirmed') {
+    usageError(`filter conflict: --only-verified means --only-tier=source-confirmed, but --only-tier=${onlyTierRaw} was also given. Pick one.`)
   }
 
   const colorRaw = flagValue(args, '--color') ?? 'auto'

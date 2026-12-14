@@ -20,6 +20,11 @@ describe('checkFlagShape (reviewer: space-form value flags + unknown flags + =-t
     expect(issues[0]).toEqual({ kind: 'missing-value', flag: '--auth' })
   })
 
+  it('flags an empty value (--auth= from an unset shell variable) as missing-value', () => {
+    expect(checkFlagShape(['--auth=', 'https://example.com'])).toEqual([{ kind: 'missing-value', flag: '--auth' }])
+    expect(checkFlagShape(['--auth=x', 'https://example.com'])).toEqual([])
+  })
+
   it('flags bare --out as missing-value', () => {
     const issues = checkFlagShape(['--out', 'https://example.com'])
     expect(issues).toEqual([{ kind: 'missing-value', flag: '--out' }])
@@ -186,7 +191,7 @@ describe('isTargetUnreachable (reviewer: anchor on snapshot, not PROBE-001 wordi
       ...base,
       snapshot: {
         ...base.snapshot,
-        remote: { ...(base.snapshot.remote as never), reachable: true } as never,
+        remote: { ...(base.snapshot.remote as object), reachable: true } as never,
       },
     }
     expect(isTargetUnreachable(r)).toBe(false)

@@ -65,7 +65,12 @@ export function checkFlagShape(args: ReadonlyArray<string>): FlagShapeIssue[] {
     const eq = a.indexOf('=')
     if (eq > 0) {
       const name = a.slice(0, eq)
-      if (VALUE_FLAGS.has(name)) continue
+      if (VALUE_FLAGS.has(name)) {
+        // `--auth=` (often an unset shell variable: --auth=$TOKEN) would run
+        // the audit without the credential and look like a clean result.
+        if (eq === a.length - 1) issues.push({ kind: 'missing-value', flag: name })
+        continue
+      }
       // Some flags take = (like --format=json) but a few bool flags should
       // not be set with =value either. Reject unknown names. BOOL_FLAGS
       // written as `--ci=yes` fall into unknown-flag too, which is the

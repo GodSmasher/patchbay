@@ -191,4 +191,17 @@ describe('probeStdio', () => {
     expect(snap.stdio?.spawned).toBe(false)
     expect(snap.stdio?.rawErrors.join(' ')).toContain('empty command')
   })
+
+  it('reports a command that does not exist instead of crashing the process', async () => {
+    // Real spawn on purpose: ENOENT arrives as an 'error' event, not as a throw.
+    const snap = await probeStdio('patchbay-definitely-not-a-command-xyz', { timeoutMs: 2000 })
+    expect(snap.stdio?.spawned).toBe(false)
+    expect(snap.stdio?.initializeOk).toBe(false)
+    expect(snap.stdio?.rawErrors.join(' ')).toContain('command not found')
+  })
+
+  it('survives a command that exits before it is spoken to', async () => {
+    const snap = await probeStdio(`${JSON.stringify(process.execPath)} -e 0`, { timeoutMs: 2000 })
+    expect(snap.stdio?.initializeOk).toBe(false)
+  })
 })
