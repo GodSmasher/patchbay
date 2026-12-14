@@ -72,7 +72,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/legitimate-interest-assessment`, lastModified: now, changeFrequency: 'yearly', priority: 0.2 },
   ]
 
-  // 1,473 leaderboard/<slug> pages, one per graded MCP server. They are
+  // ~19,500 leaderboard/<slug> pages, one per graded MCP server. They are
   // the deepest long-tail SEO surface the project has — every host name
   // becomes a search query a security person might type.
   const snapshot = await loadLeaderboardSnapshot()

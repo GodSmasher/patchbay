@@ -72,6 +72,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'HIGH',
   },
   {
+    check: 'AUDIT-001',
+    category: 'Observability',
+    primarySource: 'OWASP MCP Top 10 MCP08 (Insufficient Logging & Monitoring)',
+    confidence: 'MEDIUM',
+  },
+  {
     check: 'AUTH-001',
     category: 'OAuth',
     primarySource: 'MCP Authorization spec §auth-required + three-way severity matrix for tool-verb shape',
@@ -153,6 +159,18 @@ const CHECK_MATRIX: CheckRow[] = [
     check: 'ISS-001',
     category: 'OAuth',
     primarySource: 'RFC 9207 §2 iss parameter requirement',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'JWT-ALG-001',
+    category: 'OAuth',
+    primarySource: 'RFC 9068 §4 (JWT Profile for OAuth 2.0 Access Tokens) + CVE-2015-9235 class',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'JWT-ALG-002',
+    category: 'OAuth',
+    primarySource: 'CVE-2016-5431 class + RFC 9068 §4 (JWT Profile — algorithm must be pinned)',
     confidence: 'HIGH',
   },
   {
@@ -268,6 +286,18 @@ const CHECK_MATRIX: CheckRow[] = [
     category: 'Vulnerability',
     primarySource: 'NVD CVE-2026-52869 (Python SDK) + CVE-2026-25536 (TypeScript SDK) + manifest-level version matching',
     confidence: 'CONTEXTUAL',
+  },
+  {
+    check: 'SRC-DRIFT-001',
+    category: 'Supply chain',
+    primarySource: 'npm "Avoid unlocked dependency drift" guidance + pnpm/Poetry/uv lockfile docs',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'SRC-GIT-SECRET-001',
+    category: 'Supply chain',
+    primarySource: 'Common credential-pattern regex library + GitHub "rotate or rewrite" guidance for leaked secrets',
+    confidence: 'HIGH',
   },
   {
     check: 'SRC-SHELL-001',

@@ -114,15 +114,15 @@ export function ScanInfo() {
             What scans of public MCP servers show
           </h2>
           <p className="mt-3 text-ink-soft">
-            Snapshot from 2026-11-20: 1,445 public MCP server URLs from the official registry,
+            Snapshot from 2026-12-12: 19,705 public MCP server URLs from the official registry,
             scanned without credentials. Rescanned weekly.
           </p>
           <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded border border-paper-line bg-paper-line sm:grid-cols-4">
             {[
-              ['1,445', 'server URLs in registry'],
-              ['1,373', 'reachable + graded'],
-              ['511', 'grade A (clean on passive checks)'],
-              ['229', 'grade D or F'],
+              ['19,705', 'server URLs in registry'],
+              ['19,533', 'reachable + graded'],
+              ['3,032', 'heavy-write tools, no OAuth'],
+              ['1,803', 'grade D or F'],
             ].map(([n, label]) => (
               <div key={label} className="flex flex-col bg-paper-card p-4">
                 <dt className="order-2 text-xs text-ink-mute">{label}</dt>
