@@ -159,7 +159,7 @@ export default function AuditPage() {
           <div className="mt-12 grid gap-10 lg:grid-cols-[minmax(0,1fr)_220px] lg:items-end">
             <div>
               <p className="max-w-md text-[17px] leading-relaxed text-ink-soft">
-                Paste the endpoint URL. 44 checks run server-side and you get the grade, the top
+                Paste the endpoint URL. 45 checks run server-side and you get the grade, the top
                 findings and a shareable report — no sign-up, no install.
               </p>
 

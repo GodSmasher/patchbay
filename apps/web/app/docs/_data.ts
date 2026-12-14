@@ -548,6 +548,23 @@ GitHub's own guidance on leaked credentials is unambiguous: a secret pushed to a
     specUrl: 'https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository',
   },
   {
+    id: 'src-drift-001',
+    title: 'Dependency manifest drifted from lockfile',
+    severity: 'medium',
+    oneLiner: 'A commit edited package.json / pyproject.toml / requirements*.txt / Pipfile but did not update the matching lockfile in the same commit, OR the repository has a manifest and no lockfile at HEAD.',
+    whatItMeans: `Fires only on directory targets. After the working-tree walk, patchbay runs the repo's .git through a bounded manifest-drift scan (up to 500 commits by default) using \`git ls-tree -r HEAD\` + \`git show <sha> --name-status\`. For each ecosystem — npm, pyproject, requirements.txt, Pipfile — the probe checks: (1) does HEAD have a lockfile at all? (2) for each commit that touched a manifest, was any lockfile of the same ecosystem also touched? A no to (2) is per-commit drift; a no to (1) is a missing lockfile.
+
+Severity follows the evidence:
+
+  medium   per-commit drift. Manifest edited, no lockfile of the ecosystem touched in the same commit. The resolved transitive-dependency set can differ between dev, CI and prod on the next install.
+  low      no lockfile at HEAD for an ecosystem that has a manifest. The repository chose not to track resolved versions at all — every install is a fresh resolution against the registry.
+
+Why this matters: without a lockfile diff in the same commit, a caret range like \`^1.4.0\` pinned to 1.4.7 at dev time can resolve to 1.5.3 the next time someone runs \`npm install\` — and a malicious 1.5.3 published after the manifest change reaches production with no review trail. OWASP MCP04 "Software Supply Chain Attacks & Dependency Tampering" covers the exploitation path; SRC-DRIFT-001 catches the near-miss.`,
+    howToFix: `For per-commit drift: regenerate the lockfile locally (\`npm install\` / \`pnpm install\` / \`yarn install\` / \`uv sync\` / \`poetry lock --no-update\` / \`pip-compile\`), stage it, and amend the drifting commit or push a follow-up commit — manifest and lockfile should change together. Add a CI check that fails a PR whose diff touches a manifest without the paired lockfile. For missing lockfile: generate one once with the ecosystem's install command, commit it, and remove any \`.gitignore\` rule that was suppressing it.`,
+    spec: 'npm docs "Avoid unlocked dependency drift" + pnpm/Poetry/uv lockfile guidance',
+    specUrl: 'https://docs.npmjs.com/cli/v10/configuring-npm/package-lock-json',
+  },
+  {
     id: 'check-crashed',
     title: 'Check crashed internally',
     severity: 'info',

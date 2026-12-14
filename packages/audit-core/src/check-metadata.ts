@@ -327,6 +327,12 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Run `git show <sha>` with the full commit hash named in the evidence. The reported pattern (openai-key, aws-access-key, github-token, slack-bot-token, or generic-hex-secret) will appear on a `+` line in the diff for the named path. The token is no longer in the current HEAD, so `grep` over the working tree will not find it — only the history scan does.',
     remediation: 'Rotate the credential first (assume it is public the moment it was pushed). Then rewrite history to drop the value from every reachable commit — `git filter-repo --invert-paths --path <file>` or BFG — and force-push. Have all collaborators re-clone; stale clones and any CI run logs still carry the leak until the retention window expires. For GitHub, ask Support to purge cached views of the affected commits.',
   },
+  'SRC-DRIFT-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'Per-commit drift: run `git show <sha> --name-status` with the full commit hash named in the evidence. The named manifest file will appear with a Modified (M) status; no lockfile for the same ecosystem will appear. Missing-lockfile: run `git ls-tree -r HEAD --name-only | grep -E "(package-lock|pnpm-lock|yarn\\.lock|bun\\.lock|poetry\\.lock|uv\\.lock|pdm\\.lock|Pipfile\\.lock|constraints\\.txt)"` at the repo root and confirm no result.',
+    remediation: 'Re-run the ecosystem\'s install locally so the lockfile is regenerated to match the manifest edit (`npm install`, `pnpm install`, `uv sync`, `poetry lock --no-update`, `pip-compile`), stage the updated lockfile and either amend the drifting commit or push a follow-up commit. Add a CI check that fails when a commit changes a manifest without the paired lockfile. For a repo with no lockfile at all, generate and commit one — a one-time cost that stops future drift being silent.',
+  },
 
   // ===== META =====
   'PROBE-001': {

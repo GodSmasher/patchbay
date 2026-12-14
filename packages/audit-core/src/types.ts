@@ -418,6 +418,38 @@ export interface DirectoryProbe {
     commitsSkipped?: number
     reason?: string
   }
+  /**
+   * Commits that edited a dependency manifest (package.json,
+   * pyproject.toml, requirements*.txt, setup.cfg, Pipfile) but did
+   * NOT touch the matching lockfile in the same commit. Reported by
+   * SRC-DRIFT-001 as a supply-chain hygiene signal: a resolved
+   * version can diverge between developer machines, CI runners and
+   * production, letting a dependency bump reach prod without a
+   * review trail. Only populated when the repo has a lockfile for
+   * the ecosystem AT HEAD — a project that never adopted a lockfile
+   * does not drift in this sense and is reported separately via
+   * `manifestLockfileMissing`.
+   */
+  manifestDriftHits?: Array<{
+    commit: string
+    committedAt: string
+    authorEmail?: string
+    manifestPath: string
+    manifestKind: 'npm' | 'python-req' | 'python-toml' | 'python-setup' | 'python-pipfile'
+    expectedLockfile: string
+    reason: 'manifest-without-lockfile-update'
+  }>
+  /**
+   * Ecosystems whose manifest exists in HEAD but whose lockfile is
+   * absent from HEAD entirely. Reported once per ecosystem by
+   * SRC-DRIFT-001 at low severity — the project chose not to track
+   * resolved versions, which is a looser hygiene posture than per-
+   * commit drift. Empty when every manifest has a matching lockfile.
+   */
+  manifestLockfileMissing?: Array<{
+    ecosystem: 'npm' | 'python'
+    manifestPath: string
+  }>
   envVarsUsed: string[]
   secretEnvVarsUsed: string[]
   hasRefreshTokenPath: boolean

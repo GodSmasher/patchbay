@@ -4,6 +4,7 @@ import type { DependencyManifest, DirectoryProbe, ShellExecCallSite, TargetSnaps
 import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
 import { probeGitHistory, type GitHistoryProbeOptions } from './git-history'
+import { probeGitDrift, type GitDriftProbeOptions } from './git-drift'
 
 // Tightened secret detectors (unchanged from v0.14).
 // Real OpenAI keys are `sk-<48 chars of base62>` or `sk-proj-<base62>`;
@@ -126,6 +127,14 @@ export interface DirectoryProbeOptions {
    */
   probeGitHistory?: boolean
   gitHistory?: GitHistoryProbeOptions
+  /**
+   * When true (default), probe the repo's git history for commits that
+   * edited a dependency manifest without updating the matching
+   * lockfile (SRC-DRIFT-001). Shares `.git` access with
+   * `probeGitHistory` — if both are disabled, git is never invoked.
+   */
+  probeGitDrift?: boolean
+  gitDrift?: GitDriftProbeOptions
 }
 
 export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): TargetSnapshot {
@@ -332,6 +341,15 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
     const gh = probeGitHistory(rootAbs, probe.secretHits, opts.gitHistory)
     if (gh.gitHistorySecretHits) probe.gitHistorySecretHits = gh.gitHistorySecretHits
     if (gh.gitHistoryProbe) probe.gitHistoryProbe = gh.gitHistoryProbe
+  }
+
+  // Manifest drift between commits (SRC-DRIFT-001). Separate from the
+  // secret-history probe above so a caller can disable one without
+  // disabling the other.
+  if (opts.probeGitDrift !== false) {
+    const gd = probeGitDrift(rootAbs, opts.gitDrift)
+    if (gd.manifestDriftHits) probe.manifestDriftHits = gd.manifestDriftHits
+    if (gd.manifestLockfileMissing) probe.manifestLockfileMissing = gd.manifestLockfileMissing
   }
 
   for (const candidate of ['scopes.json', 'auth/scopes.json', 'src/auth/scopes.json']) {
