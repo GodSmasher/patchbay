@@ -32,7 +32,7 @@ export const probe001: Check = {
         confidence: 'high',
         title: 'Auth-walled server, not audited',
         evidence: `${r.url} requires authentication before any MCP endpoint responds. patchbay has no credentials, so auth posture beyond "auth is enforced" cannot be judged. This is the expected state for a correctly configured OAuth 2.1 server.`,
-        fix: 'No action needed if the server is intentionally gated. To audit deeper, pass credentials via (not yet implemented) --auth flag.',
+        fix: 'No action needed if the server is intentionally gated. To audit the authenticated surface, re-run with --auth=<bearer> or --auth-header="<Name>: <value>" (or use `patchbay-audit oauth <url>` for a browser login).',
         docsUrl: 'https://patchbay-mcp.dev/audit/docs/probe-001',
       }]
     }

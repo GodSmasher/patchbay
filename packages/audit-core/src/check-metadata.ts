@@ -180,10 +180,16 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     remediation: 'Rotate the exposed credential immediately. Scrub it from git history with git filter-repo. Add the leaking file to .gitignore. Wire a pre-commit secret scanner (see scripts/precommit-secret-scan.sh in this repo).',
   },
   'SECRET-002': {
-    verification: 'source-confirmed',
+    // Verification tier is potential-fp, not source-confirmed. The check
+    // matches env-variable NAMES (contains KEY/TOKEN/SECRET/…) and looks
+    // for the absence of a refresh_token request call. Neither proves the
+    // credential is server-own vs an upstream-API key, so the finding needs
+    // human adjudication. source-confirmed was misleading — fixed per
+    // external CLI review 2026-12-14.
+    verification: 'potential-fp',
     affectedComponents: ['environment-variable usage in the target directory'],
-    reproductionSteps: 'Grep the target directory for process.env.<name>. Any env var whose name looks like a secret (contains KEY, TOKEN, SECRET, …) that is used but not declared in .env.example signals a missing operator setup doc.',
-    remediation: 'Add every secret-shaped env var to .env.example with a placeholder value and a brief comment so operators know what to provide.',
+    reproductionSteps: 'Grep the target directory for process.env.<name>. Any env var whose name looks like a secret (contains KEY, TOKEN, SECRET, …) that is used but not declared with a refresh flow is a candidate — but the pattern also matches third-party API keys that legitimately have no refresh (Stripe, Twilio, …), so confirm by inspecting the call site before acting.',
+    remediation: 'If this env var is the MCP server\'s own client-facing credential, move to OAuth 2.1 with refresh tokens and rotate at least every 24h — never ship a long-lived API key as the only credential. If it is an upstream-service key (GitHub, Stripe, OpenAI, …), the finding is a false positive on this check and no action is needed. Document the operator setup regardless by adding every secret-shaped env var to .env.example with a placeholder.',
   },
 
   // ===== TRANSPORT posture =====
@@ -404,8 +410,8 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
   'PROBE-001': {
     verification: 'potential-fp',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Inconclusive probe. Finding exists only to flag that the audit could not reach the server reliably (timeout, TLS failure, non-MCP response).',
-    remediation: 'No remediation on the operator side. Re-run the audit from a network that can reach the host.',
+    reproductionSteps: 'Scanner-side marker, not a finding on the target. Fires in three shapes: (a) server did not respond to any request (timeout, TLS failure, DNS, non-MCP response), (b) server responded but no MCP initialize, no tools/list and no /.well-known/oauth-* succeeded (probably a different transport or a non-root path), (c) server is auth-walled and patchbay has no credentials.',
+    remediation: 'Follow the specific fix on each finding: for an auth-walled server re-run with --auth=<bearer> or --auth-header or `patchbay-audit oauth <url>`; for an opaque reachable server pass --json to inspect the raw snapshot and verify the transport / path; for a hard-unreachable host re-run from a network that can reach it and confirm the server is up. There is no server-side action required by this finding itself.',
   },
 }
 
