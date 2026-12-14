@@ -125,6 +125,48 @@ The check only runs when you supply a probe token with --probe-audience=<token> 
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc8707#section-2',
   },
   {
+    id: 'jwt-alg-001',
+    title: 'Server accepts JWT with alg=none (forged unsigned bearer)',
+    severity: 'critical',
+    oneLiner: 'tools/list succeeded with a bearer token whose JWT header declares {"alg":"none"} and whose signature segment is empty.',
+    whatItMeans: `Every JWT carries a header that names the algorithm used to sign it. A verifier that trusts that header, instead of pinning an algorithm server-side, will honor the token's own claim about how it was signed. When the header says "alg":"none", there is nothing to verify — the empty signature matches by definition.
+
+This bug was documented in 2015 (CVE-2015-9235 class) and keeps coming back whenever a library ships a default verifier that honors the token's self-declared algorithm. Any anonymous caller can mint a bearer for any subject by writing the payload themselves and setting alg=none.
+
+MCP's authorization spec requires bearer tokens to be validated per RFC 9068. Section 4 of that RFC mandates that verifiers reject tokens whose alg is not in a server-configured allowlist; "none" is never a valid alg for an access token.
+
+The probe is only run when the server requires authentication (otherwise there is nothing to bypass). It is a single POST that either 401s — the server correctly rejects — or 2xx with a tools/list response, which means the verifier accepts unsigned tokens.`,
+    howToFix: `Configure the JWT verifier with an explicit algorithm allowlist that excludes "none". For most identity providers this is {algorithms: ["RS256"]}. Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). Reject on alg mismatch before any payload inspection. To verify the fix, replay the probe:
+
+  curl -H "Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJ4In0." <endpoint>
+
+A correctly configured server returns 401.`,
+    spec: 'RFC 9068 §4',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
+  },
+  {
+    id: 'jwt-alg-002',
+    title: 'Server accepts HS256 JWT signed with RSA public key (alg confusion)',
+    severity: 'critical',
+    oneLiner: 'tools/list succeeded with a JWT whose header declared HS256 but whose signature was computed using the AS\'s RSA public key as the HMAC secret.',
+    whatItMeans: `Most authorization servers sign JWTs with RSA and publish the matching public key at a JWKS endpoint. Clients and resource servers download the public key to verify signatures.
+
+If a resource server's verifier does not pin an algorithm per key, an attacker can forge a token that claims {"alg":"HS256"} and sign it by calling HMAC-SHA256 with the public key bytes as the HMAC secret. The buggy verifier, seeing alg=HS256 in the header, calls HMAC-SHA256(publicKey, signingInput) — exactly what the attacker did — and the signature matches.
+
+Classic key-confusion attack: CVE-2016-5431 (python-jose), repeatedly rediscovered — Auth0 2019, node-jsonwebtoken pre-9 defaults, and countless downstream libraries whose "verify" method still honors the header's declared algorithm.
+
+The probe is only run when the server requires authentication, advertises authorization server metadata, and that metadata carries a jwks_uri with at least one RSA signing key. It fetches the JWKS, re-encodes the first RSA key as a PEM, and signs a HS256 JWT using that PEM as the HMAC secret. If the server returns 401, it is correctly pinning algorithms. If it returns 2xx with a tools/list envelope, the verifier is treating the public key as the HMAC secret.`,
+    howToFix: `Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option:
+
+  jsonwebtoken (Node):  jwt.verify(token, key, { algorithms: ["RS256"] })
+  PyJWT (Python):        jwt.decode(token, key, algorithms=["RS256"])
+  jose (JavaScript):    jwtVerify(token, key, { algorithms: ["RS256"] })
+
+To verify the fix, build a HS256 token using your own RSA public key as the HMAC secret and POST it to tools/list. A correctly configured server returns 401.`,
+    spec: 'RFC 9068 §4',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
+  },
+  {
     id: 'manifest-001',
     title: 'Tool manifest changed since last run',
     severity: 'medium',

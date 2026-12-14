@@ -91,6 +91,18 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Mint a token with NO `aud` claim at all. POST tools/list. A naive `if (aud && aud !== me) reject` will let it through.',
     remediation: 'Reject tokens whose `aud` claim is missing entirely. Treat absence as mismatch, not as permission.',
   },
+  'JWT-ALG-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}}/mcp (JWT verifier)'],
+    reproductionSteps: 'Forge `header.payload.` where header is {"alg":"none","typ":"JWT"} (base64url) and the signature segment is empty. POST tools/list with Authorization: Bearer <forged>. A verifier that honors header.alg will accept it.',
+    remediation: 'Configure the JWT verifier with an explicit algorithm allowlist (e.g. {algorithms: ["RS256"]}) that never includes "none". Reject on alg mismatch before any payload inspection. CVE-2015-9235 class.',
+  },
+  'JWT-ALG-002': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}}/mcp (JWT verifier)', '{{authServer}}/.well-known/jwks.json (RSA public key used as HMAC secret)'],
+    reproductionSteps: 'Fetch the AS JWKS and pick an RSA signing key. Re-encode it as SPKI PEM. Sign HS256(signingInput, pem) where signingInput is "<base64url header>.<base64url payload>", header = {"alg":"HS256","kid":"<the key id>","typ":"JWT"}. POST tools/list with that bearer. A verifier that does not pin alg per key will accept it.',
+    remediation: 'Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). CVE-2016-5431 class.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {

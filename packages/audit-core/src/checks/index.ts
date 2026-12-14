@@ -13,6 +13,8 @@ import { identity001 } from './identity-001'
 import { identity002 } from './identity-002'
 import { implicit001 } from './implicit-001'
 import { iss001 } from './iss-001'
+import { jwtAlg001 } from './jwt-alg-001'
+import { jwtAlg002 } from './jwt-alg-002'
 import { manifest001 } from './manifest-001'
 import { manifest002 } from './manifest-002'
 import { pkce001 } from './pkce-001'
@@ -91,6 +93,8 @@ export const ALL_CHECKS: Check[] = [
   srcDep001,
   srcGitSecret001,
   srcDrift001,
+  jwtAlg001,
+  jwtAlg002,
 ]
 
 export {
@@ -102,6 +106,8 @@ export {
   identity002,
   implicit001,
   iss001,
+  jwtAlg001,
+  jwtAlg002,
   manifest001,
   manifest002,
   pkce001,

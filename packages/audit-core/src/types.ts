@@ -112,6 +112,8 @@ export interface RemoteProbe {
   headlessOauth?: HeadlessOauthResult
   sessionBinding?: SessionBindingProbeResult
   upstreamIdentityBypass?: UpstreamIdentityBypassProbeResult
+  jwtAlgNone?: JwtAlgNoneProbeResult
+  jwtAlgConfusion?: JwtAlgConfusionProbeResult
   rawErrors: string[]
 }
 
@@ -169,6 +171,59 @@ export interface UpstreamIdentityBypassProbeResult {
   outcome: 'rejected' | 'accepted' | 'inconclusive' | 'notApplicable'
   httpStatus?: number
   forgedHeader?: string
+  reason?: string
+}
+
+/**
+ * Result of the JWT-ALG-001 probe. Sends tools/list with Authorization:
+ * Bearer <token> where the token is a JWT crafted with `{"alg":"none"}`
+ * in the header and an EMPTY signature. A spec-compliant server rejects
+ * this (RFC 7519 §6 + OAuth 2.1 §5.2). A server that accepts it has an
+ * auth-bypass bug: any client can mint a token for any subject.
+ *
+ * The alg=none class is one of the oldest JWT vulnerabilities (first
+ * published in 2015, revisited in CVE-2015-9235 class, reappears in
+ * roughly one in ten JWT libraries that leak a default verifier).
+ *
+ *   rejected     server returned 401/403. Good.
+ *   accepted     server returned 2xx with a tools/list response. Critical —
+ *                the forged token was honored.
+ *   inconclusive anything else (5xx, network error, non-2xx-non-401/403).
+ *   notApplicable server does not require auth, so the probe would not
+ *                 distinguish a bug from the public-by-design posture.
+ */
+export interface JwtAlgNoneProbeResult {
+  attempted: boolean
+  outcome: 'rejected' | 'accepted' | 'inconclusive' | 'notApplicable'
+  httpStatus?: number
+  reason?: string
+}
+
+/**
+ * Result of the JWT-ALG-002 HS/RS confusion probe. When the authorization
+ * server metadata has a `jwks_uri` with at least one RSA public key, the
+ * probe fetches that key, re-encodes it as a PEM, and signs a HS256 JWT
+ * using the PEM bytes as the HMAC secret. If the resource server does
+ * not pin per-key algorithms, its verifier calls HMAC-SHA256 with the
+ * known public key — and the signature matches.
+ *
+ * This is the "algorithm substitution" / "key confusion" attack
+ * documented in CVE-2016-5431 and repeatedly rediscovered (Auth0 2019,
+ * node-jsonwebtoken pre-9 defaults).
+ *
+ *   rejected     server returned 401/403.
+ *   accepted     server returned 2xx. Critical.
+ *   inconclusive anything else.
+ *   notApplicable server advertises no jwks_uri, or no RSA key is present,
+ *                 so the probe cannot be constructed.
+ *   skipped      caller did not opt in (default), or no AS metadata.
+ */
+export interface JwtAlgConfusionProbeResult {
+  attempted: boolean
+  outcome: 'rejected' | 'accepted' | 'inconclusive' | 'notApplicable' | 'skipped'
+  httpStatus?: number
+  jwksUri?: string
+  kidUsed?: string
   reason?: string
 }
 

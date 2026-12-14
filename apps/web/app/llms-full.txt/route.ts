@@ -1,5 +1,5 @@
 // /llms-full.txt — llmstxt.org "full" variant. Assembles the core
-// content (all 46 check-reference pages + top blog posts + the OAuth
+// content (all 48 check-reference pages + top blog posts + the OAuth
 // checklist overview + the hosted-audit page copy) as inline markdown
 // so an AI crawler can read the entire project in one request instead
 // of 40+ page fetches.
