@@ -219,7 +219,7 @@ On 429 responses also set retry-after. Most reverse proxies and API frameworks s
     id: 'impersonation-002',
     title: 'Server claims a reserved brand it does not own',
     severity: 'high',
-    oneLiner: 'serverInfo.name claims a reserved brand (OpenAI, GitHub, Slack, Shopify, ...) and the server is not hosted on any of that brand`s owned apex domains — the server is passing itself off as something it is not.',
+    oneLiner: "serverInfo.name claims a reserved brand (OpenAI, GitHub, Slack, Shopify, ...) and the server is not hosted on any of that brand's owned apex domains — the server is passing itself off as something it is not.",
     whatItMeans: `MCP clients and registries index servers by the name the server reports to initialize. Nothing prevents a third party from standing up a server on their own host and calling it "Official OpenAI MCP" — the only thing in the way is a reader noticing. For an LLM operator who adds the server to a registry, the brand name is the trust signal.
 
 This check is strict on purpose. The retired /leaderboard/impersonation surface used Levenshtein distance against a brand list and produced two kinds of false positive we could not iron out: "openaq" (open-air-quality) matched "openai" at distance 1, and legitimate third-party wrappers like "com.hasdata/shopify" matched "shopify" and got flagged. Both are not impersonation.
@@ -233,7 +233,7 @@ The rule here is namespace-ownership, with no edit distance:
      "GitHub") or claim officialness nearby ("official", "verified",
      "by <brand>", "<brand> inc"). A legit third-party wrapper will say
      "Shopify wrapper" or "Unofficial GitHub tools"; those do not fire.
-  3. The server host must NOT be one of that brand`s owned apex domains
+  3. The server host must NOT be one of that brand's owned apex domains
      or a subdomain of one. A server on api.openai.com that calls
      itself "Official OpenAI MCP" is OpenAI, not an impersonator.
 
@@ -247,7 +247,7 @@ A finding means a reader of the server registry would read the brand name and re
   NOT  "Shopify"                    (bare brand on a non-shopify host)
   NOT  "GitHub MCP by GitHub"       ("by GitHub" ownership claim on third-party host)
 
-If the server really IS run by the brand, host it under one of the brand`s own apex domains (or a subdomain thereof). That makes the finding go away and gives the registry reader the right trust signal.`,
+If the server really IS run by the brand, host it under one of the brand's own apex domains (or a subdomain thereof). That makes the finding go away and gives the registry reader the right trust signal.`,
     spec: 'OWASP MCP Top 10 MCP07',
     specUrl: 'https://owasp.org/mcp-top-10/',
   },
