@@ -98,13 +98,31 @@ export async function probeStdio(command: string, opts: StdioProbeOptions = {}):
     if (typeof code === 'number') probe.exitCode = code
   })
 
+  // A target that exits before we write (e.g. `--stdio=true` or `--stdio=echo`)
+  // turns the first stdin.write() into an EPIPE. The stream's error event
+  // is unhandled by default and crashes the whole process, so patchbay-audit
+  // exited with a Node stack instead of a finding. Attach a handler.
+  child.stdin.on('error', (err) => {
+    errors.push(`stdin write failed: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`)
+  })
+  const writeLine = (payload: unknown): boolean => {
+    try {
+      return child.stdin.write(JSON.stringify(payload) + '\n')
+    } catch (e) {
+      errors.push(`stdin write threw: ${(e as Error).message}`)
+      return false
+    }
+  }
+
   try {
-    child.stdin.write(JSON.stringify(INIT_REQUEST) + '\n')
+    if (!writeLine(INIT_REQUEST)) {
+      errors.push('stdin not writable (child exited before initialize)')
+    }
     const initResponse = await waitForResponseWithId(() => responses, 1, timeoutMs, () => exited)
     if (initResponse) probe.initializeOk = true
     else errors.push('initialize timed out or produced no response')
 
-    child.stdin.write(JSON.stringify(TOOLS_LIST_REQUEST) + '\n')
+    writeLine(TOOLS_LIST_REQUEST)
     const toolsResponse = await waitForResponseWithId(() => responses, 2, timeoutMs, () => exited)
     if (toolsResponse) {
       probe.toolsListOk = true

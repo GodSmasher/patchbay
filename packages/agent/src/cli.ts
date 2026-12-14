@@ -62,6 +62,16 @@ async function main() {
     return
   }
 
+  // Reviewer bug #3 (second review, agent-CLI): `patchbay --version` used
+  // to fall through to `build` with the prompt "--version" and burn tokens.
+  // Catch it explicitly.
+  if (first === '--version' || first === '-v' || first === 'version') {
+    const require = (await import('node:module')).createRequire(import.meta.url)
+    const pkg = require('../package.json') as { version: string }
+    console.log(`patchbay ${pkg.version}`)
+    return
+  }
+
   // Backwards-compat: bare prompt = build
   const known = new Set(['build', 'research', 'verify'])
   const cmd = known.has(first) ? first : 'build'
@@ -321,6 +331,19 @@ async function audit(args: string[]) {
   process.stderr.write(
     "patchbay audit: deprecated — install @patchbay-mcp/audit-cli for the dedicated binary (`npm i -g @patchbay-mcp/audit-cli && patchbay-audit <target>`). This subcommand will be removed in a future agent release.\n",
   )
+  // Reviewer bug #2 (first review): `--auth secret <url>` audited the folder
+  // ./secret and leaked the token into the output as a path. Reject the
+  // space-form here too so an uninstalled user is not worse off.
+  const SHIM_VALUE_FLAGS = new Set([
+    '--auth', '--auth-header', '--out', '--format', '--fail-on',
+    '--only-tier', '--stdio', '--probe-audience', '--probe-missing-aud',
+  ])
+  for (const a of args) {
+    if (a.startsWith('--') && !a.includes('=') && SHIM_VALUE_FLAGS.has(a)) {
+      console.error(`patchbay audit: ${a} needs a value. Write it as ${a}=<value>, not "${a} <value>".`)
+      process.exit(2)
+    }
+  }
   const positional = args.filter((a) => !a.startsWith('--'))
   const stdioCmd = flagValue(args, '--stdio')
   const target = stdioCmd ?? positional[0]
@@ -407,8 +430,28 @@ async function audit(args: string[]) {
     onlyTier = 'source-confirmed'
   }
 
+  // Reviewer bug #1 (first review): a missing directory exited 0 with
+  // "all clean". Gate the directory-audit path on existsSync + isDirectory.
+  const isUrlShim = /^https?:\/\//i.test(target)
+  if (!stdio && !isUrlShim) {
+    const abs = resolve(target)
+    if (!existsSync(abs)) {
+      console.error(`patchbay audit: no such directory: ${abs}`)
+      process.exit(2)
+    }
+    try {
+      if (!statSync(abs).isDirectory()) {
+        console.error(`patchbay audit: ${abs} is not a directory.`)
+        process.exit(2)
+      }
+    } catch (e) {
+      console.error(`patchbay audit: cannot stat ${abs}: ${(e as Error).message}`)
+      process.exit(2)
+    }
+  }
+
   const { auditTarget, renderTerminal, renderJson, renderSarif, renderMarkdown } = await import('@patchbay-nebius/audit-core')
-  const resolved = stdio ? target : (/^https?:\/\//i.test(target) ? target : resolve(target))
+  const resolved = stdio ? target : (isUrlShim ? target : resolve(target))
   const report = await auditTarget(resolved, { authToken, authHeader, trustCurrentManifest, probeAudienceToken, probeMissingAudToken, probeDcrLoopback, probeHeadlessOauth, probeToolCalls, stdio })
 
   if (onlyTier) {
@@ -454,8 +497,21 @@ async function audit(args: string[]) {
     console.log(rendered)
   }
 
-  if (ci && (report.summary.critical > 0 || report.summary.high > 0)) {
-    process.exit(1)
+  // Reviewer bug #4 (first review): --ci passed green on an unreachable
+  // server because PROBE-001 only fires at severity info. Anchor the
+  // unreachable decision on snapshot state (same shape as audit-cli).
+  const shimUnreachable =
+    (report.snapshot.remote && report.snapshot.remote.reachable !== true) ||
+    (report.snapshot.stdio && !(report.snapshot.stdio.spawned && report.snapshot.stdio.initializeOk))
+
+  if (ci) {
+    if (shimUnreachable) {
+      console.error(`patchbay audit: target was not reached — --ci cannot judge posture. Exiting 3.`)
+      process.exit(3)
+    }
+    if (report.summary.critical > 0 || report.summary.high > 0) {
+      process.exit(1)
+    }
   }
 
   if (failOn) {
@@ -467,6 +523,10 @@ async function audit(args: string[]) {
     if (total > 0) {
       console.error(`patchbay: ${total} finding(s) at severity ${failOn} or higher. Exiting 1.`)
       process.exit(1)
+    }
+    if (shimUnreachable) {
+      console.error(`patchbay audit: target was not reached — --fail-on cannot judge posture. Exiting 3.`)
+      process.exit(3)
     }
   }
 }

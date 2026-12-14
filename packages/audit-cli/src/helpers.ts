@@ -1,6 +1,9 @@
 // Pure helpers extracted from cli.ts so the reviewer-flagged behaviours
 // (space-separated value flag → usage error, unknown flag → usage error,
-// colour auto-detect, plural, auth-header parsing) are unit-testable.
+// colour auto-detect, plural, auth-header parsing, reachability) are
+// unit-testable.
+
+import type { AuditReport } from '@patchbay-nebius/audit-core'
 
 export const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--auth',
@@ -13,6 +16,10 @@ export const VALUE_FLAGS: ReadonlySet<string> = new Set([
   '--probe-audience',
   '--probe-missing-aud',
   '--color',
+  // oauth subcommand
+  '--client-id',
+  '--scope',
+  '--timeout',
 ])
 
 export const BOOL_FLAGS: ReadonlySet<string> = new Set([
@@ -29,17 +36,44 @@ export const BOOL_FLAGS: ReadonlySet<string> = new Set([
   '--only-verified',
   '--help',
   '-h',
+  // oauth subcommand
+  '--no-open',
+  '--verbose',
 ])
 
 export type FlagShapeIssue =
   | { kind: 'missing-value'; flag: string }
   | { kind: 'unknown-flag'; flag: string }
+  | { kind: 'unknown-short-flag'; flag: string }
 
 export function checkFlagShape(args: ReadonlyArray<string>): FlagShapeIssue[] {
   const issues: FlagShapeIssue[] = []
   for (const a of args) {
-    if (!a.startsWith('--')) continue
-    if (a.includes('=')) continue
+    // Short flags: only -h is a known short form; anything else (-x, --v
+    // without the dash) is rejected so it cannot drift into the target slot.
+    // `--` alone is a positional separator and ignored.
+    if (a === '--') continue
+    if (!a.startsWith('--')) {
+      if (a.startsWith('-') && a.length > 1) {
+        if (BOOL_FLAGS.has(a)) continue
+        issues.push({ kind: 'unknown-short-flag', flag: a })
+      }
+      continue
+    }
+    // `--name=value` form: validate the NAME is in VALUE_FLAGS so a typo
+    // like `--fial-on=low` fails loud instead of being silently dropped.
+    const eq = a.indexOf('=')
+    if (eq > 0) {
+      const name = a.slice(0, eq)
+      if (VALUE_FLAGS.has(name)) continue
+      // Some flags take = (like --format=json) but a few bool flags should
+      // not be set with =value either. Reject unknown names. BOOL_FLAGS
+      // written as `--ci=yes` fall into unknown-flag too, which is the
+      // right call: --ci does not take a value.
+      issues.push({ kind: 'unknown-flag', flag: name })
+      continue
+    }
+    // Bare `--name`
     if (BOOL_FLAGS.has(a)) continue
     if (VALUE_FLAGS.has(a)) {
       issues.push({ kind: 'missing-value', flag: a })
@@ -98,11 +132,21 @@ export function parseAuthHeader(raw: string): ParsedAuthHeader | AuthHeaderError
   return { ok: true, name, value }
 }
 
-export interface UnreachableReport {
-  findings: ReadonlyArray<{ id: string; evidence: string }>
-}
-export function isUnreachableReport(report: UnreachableReport): boolean {
-  return report.findings.some(
-    (f) => f.id === 'PROBE-001' && /did not respond|cannot judge auth posture/i.test(f.evidence),
-  )
+/**
+ * Was the target actually probed? Anchors on snapshot state, not on the
+ * wording of PROBE-001 evidence. If PROBE-001 is reworded, exit 3 keeps
+ * working.
+ *
+ *   remote URL: snapshot.remote.reachable must be true.
+ *   stdio:      the child must have spawned AND MCP initialize must have
+ *               round-tripped. A command that started but never spoke
+ *               MCP counts as unreachable for CI purposes — "0 findings"
+ *               on a non-MCP process is misleading.
+ *   directory:  N/A, always reachable if we got this far.
+ */
+export function isTargetUnreachable(report: AuditReport): boolean {
+  const s = report.snapshot
+  if (s.remote) return s.remote.reachable !== true
+  if (s.stdio) return !(s.stdio.spawned && s.stdio.initializeOk)
+  return false
 }

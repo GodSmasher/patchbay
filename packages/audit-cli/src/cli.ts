@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import {
@@ -8,9 +8,15 @@ import {
   resolveColor,
   pluralize,
   parseAuthHeader,
-  isUnreachableReport,
+  isTargetUnreachable,
   type ColorMode,
 } from './helpers'
+
+// Reserved subcommand names. Users who type `patchbay-audit audit <url>`
+// (muscle memory from the old `patchbay audit <url>`) should not have
+// "audit" interpreted as a directory path. Same for the help / version
+// aliases so a stray extra one is caught early.
+const RESERVED_FIRST_WORDS = new Set(['audit', 'oauth', 'audit-oauth', 'help', 'version'])
 
 const require = createRequire(import.meta.url)
 const PKG = require('../package.json') as { version: string; name: string }
@@ -103,19 +109,28 @@ export async function main(argv: string[] = process.argv.slice(2)) {
 
   const issues = checkFlagShape(argv)
   if (issues.length > 0) {
-    const first = issues[0]!
-    if (first.kind === 'missing-value') {
+    const i = issues[0]!
+    if (i.kind === 'missing-value') {
       usageError(
-        `${first.flag} needs a value. Write it as ${first.flag}=<value>, not "${first.flag} <value>" ` +
+        `${i.flag} needs a value. Write it as ${i.flag}=<value>, not "${i.flag} <value>" ` +
           `(bare values after a flag get picked up as the audit target).`,
       )
+    } else if (i.kind === 'unknown-short-flag') {
+      usageError(`unknown short flag: ${i.flag}. Use \`--help\` for the long form.`)
     } else {
-      usageError(`unknown flag: ${first.flag}. See \`patchbay-audit help\`.`)
+      usageError(`unknown flag: ${i.flag}.`)
     }
   }
 
   if (first === 'oauth' || first === 'audit-oauth') {
     return auditOauth(argv.slice(1))
+  }
+
+  // Reject `patchbay-audit audit <url>` (old muscle memory from the
+  // agent CLI's subcommand form). Without this, "audit" lands as a
+  // positional target and we get a confusing "no such directory: audit".
+  if (first === 'audit') {
+    usageError('the dedicated binary is `patchbay-audit`, no subcommand. Run `patchbay-audit <url|dir>` directly.')
   }
 
   return audit(argv)
@@ -129,17 +144,45 @@ async function audit(args: string[]) {
     usageError('missing target. Pass a URL, a directory, or --stdio="<command>".')
   }
 
+  // Reject an unexplained second positional. `patchbay-audit <url> <extra>`
+  // used to silently drop <extra>, hiding a bug where a flag was typed
+  // without the leading --.
+  if (!stdioCmd && positional.length > 1) {
+    usageError(`unexpected extra argument: ${JSON.stringify(positional[1])}. Only one target is accepted per run.`)
+  }
+  if (stdioCmd && positional.length > 0) {
+    usageError(`cannot combine --stdio with a positional target (${JSON.stringify(positional[0])}).`)
+  }
+
   const formatRaw = flagValue(args, '--format')
   let format: Format = 'terminal'
+  let formatSource = 'default'
   if (formatRaw) {
     if (!(FORMATS as readonly string[]).includes(formatRaw)) {
       usageError(`--format must be one of ${FORMATS.join(', ')}.`)
     }
     format = formatRaw as Format
+    formatSource = `--format=${formatRaw}`
   }
-  if (args.includes('--json')) format = 'json'
-  if (args.includes('--sarif')) format = 'sarif'
-  if (args.includes('--pr-draft')) format = 'markdown'
+  // Legacy aliases. Used to be accepted silently alongside --format with
+  // the last-one-wins rule hidden from the user; now we reject a conflict
+  // instead of quietly picking one.
+  const legacyAliases: Array<{ flag: string; value: Format }> = [
+    { flag: '--json', value: 'json' },
+    { flag: '--sarif', value: 'sarif' },
+    { flag: '--pr-draft', value: 'markdown' },
+  ]
+  for (const alias of legacyAliases) {
+    if (args.includes(alias.flag)) {
+      if (formatSource !== 'default' && alias.value !== format) {
+        usageError(
+          `format conflict: ${formatSource} and ${alias.flag} ask for different output shapes. Pick one.`,
+        )
+      }
+      format = alias.value
+      formatSource = alias.flag
+    }
+  }
 
   const authToken = flagValue(args, '--auth') ?? process.env.PATCHBAY_AUDIT_TOKEN
   const authHeaderRaw = flagValue(args, '--auth-header') ?? process.env.PATCHBAY_AUDIT_AUTH_HEADER
@@ -197,6 +240,19 @@ async function audit(args: string[]) {
     const abs = resolve(target!)
     if (!existsSync(abs)) {
       process.stderr.write(`patchbay-audit: no such directory: ${abs}\n`)
+      process.exit(2)
+    }
+    // existsSync passes for regular files too, but probeDirectory walks
+    // a tree. A file target used to produce "0 findings" and exit 0.
+    try {
+      if (!statSync(abs).isDirectory()) {
+        process.stderr.write(
+          `patchbay-audit: ${abs} is not a directory. Pass the repository root, not an individual file.\n`,
+        )
+        process.exit(2)
+      }
+    } catch (e) {
+      process.stderr.write(`patchbay-audit: cannot stat ${abs}: ${(e as Error).message}\n`)
       process.exit(2)
     }
   }
@@ -265,11 +321,17 @@ async function audit(args: string[]) {
     process.stdout.write(rendered + '\n')
   }
 
-  const unreachable = isUrl && isUnreachableReport(report)
+  // Reachability check anchors on snapshot.remote.reachable /
+  // (stdio.spawned && stdio.initializeOk), not on PROBE-001 evidence
+  // wording. Applies to URL and stdio; directory audits are always
+  // reachable if we got this far.
+  const unreachable = isTargetUnreachable(report)
 
   if (ci) {
     if (unreachable) {
-      process.stderr.write('patchbay-audit: server was not reached — --ci cannot judge posture. Exiting 3.\n')
+      process.stderr.write(
+        `patchbay-audit: target was not reached (${stdio ? 'stdio process did not speak MCP' : 'remote did not respond'}) — --ci cannot judge posture. Exiting 3.\n`,
+      )
       process.exit(3)
     }
     if (report.summary.critical > 0 || report.summary.high > 0) {
@@ -288,7 +350,9 @@ async function audit(args: string[]) {
       process.exit(1)
     }
     if (unreachable) {
-      process.stderr.write('patchbay-audit: server was not reached — --fail-on cannot judge posture. Exiting 3.\n')
+      process.stderr.write(
+        `patchbay-audit: target was not reached (${stdio ? 'stdio process did not speak MCP' : 'remote did not respond'}) — --fail-on cannot judge posture. Exiting 3.\n`,
+      )
       process.exit(3)
     }
   }
@@ -332,17 +396,11 @@ async function auditOauth(args: string[]) {
 }
 
 function usageError(message: string): never {
-  process.stderr.write(`patchbay-audit: ${message}\n`)
-  process.stderr.write('See `patchbay-audit help`.\n')
+  process.stderr.write(`patchbay-audit: ${message} (see \`patchbay-audit help\`)\n`)
   process.exit(2)
 }
 
-// Only run when invoked directly, not when imported from tests.
-const invokedPath = process.argv[1] ? resolve(process.argv[1]) : ''
-const thisPath = resolve(new URL(import.meta.url).pathname)
-if (invokedPath === thisPath) {
-  main().catch((error) => {
-    process.stderr.write(`patchbay-audit: ${error instanceof Error ? error.message : String(error)}\n`)
-    process.exit(1)
-  })
-}
+// cli.ts does NOT self-invoke. The installed binary is dist/bin.js, which
+// imports main() and calls it unconditionally — avoiding the symlink /
+// Windows path-mismatch trap that `process.argv[1] === import.meta.url`
+// would introduce. Keep main() exported for the tests and for bin.ts.

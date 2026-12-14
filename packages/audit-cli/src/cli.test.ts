@@ -1,18 +1,20 @@
-// End-to-end tests for patchbay-audit. These spawn the TypeScript source
-// under tsx so the test exercises the real argv-parsing / exit-code paths
-// instead of a mock.
+// End-to-end tests for patchbay-audit. These spawn the TypeScript bin
+// entry under tsx so the test exercises the real argv-parsing / exit-code
+// paths and the same `bin.ts → main()` chain the installed binary runs.
+// A separate suite (packaged.test.ts) packs, installs and invokes the
+// compiled artefact to catch any symlink / entry-guard regressions.
 
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const CLI = resolve(__dirname, './cli.ts')
+const BIN = resolve(__dirname, './bin.ts')
 const TSX = resolve(__dirname, '../../../node_modules/.bin/tsx')
 
 function run(args: string[], env: NodeJS.ProcessEnv = {}): SpawnSyncReturns<string> {
-  return spawnSync(TSX, [CLI, ...args], {
+  return spawnSync(TSX, [BIN, ...args], {
     encoding: 'utf8',
     env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' },
     timeout: 20_000,
@@ -115,7 +117,6 @@ describe('patchbay-audit CLI', () => {
     try {
       const r = run([tmp, '--format=json'])
       expect(r.status).toBe(0)
-      // json renderer emits an object with findings[] regardless
       const parsed = JSON.parse(r.stdout) as { findings: unknown[] }
       expect(Array.isArray(parsed.findings)).toBe(true)
     } finally {
@@ -127,5 +128,78 @@ describe('patchbay-audit CLI', () => {
     const r = run([])
     expect(r.status).toBe(0)
     expect(r.stdout).toContain('patchbay-audit')
+  })
+
+  // ===== second review: additional fixes =====
+
+  it('=-typo in a flag: `--fial-on=low` exits 2 (reviewer: same CI bug, rarer form)', () => {
+    const r = run(['--fial-on=low', 'https://example.com'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('unknown flag: --fial-on')
+  })
+
+  it('oauth --no-open / --verbose are accepted (reviewer: were "unknown flag")', () => {
+    // We cannot complete an OAuth login in a unit test, but the shape
+    // check runs before any network. If it passes, the CLI reaches the
+    // auditOauth entry which then fails with a login error we can match.
+    // Status is 1 (login failed), NOT 2 (usage error).
+    const r = run(['oauth', 'https://127.0.0.1:1/mcp', '--no-open', '--verbose'])
+    expect(r.status).not.toBe(2)
+    expect(r.stderr).not.toContain('unknown flag')
+  })
+
+  it('file as target: exits 2 with "not a directory" (reviewer: file counted as clean)', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'patchbay-audit-cli-file-'))
+    try {
+      const p = join(tmp, 'package.json')
+      writeFileSync(p, '{"name":"x"}', 'utf8')
+      const r = run([p])
+      expect(r.status).toBe(2)
+      expect(r.stderr).toContain('is not a directory')
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('--stdio bad command under --ci: exits 3 (reviewer: --stdio bypassed exit 3)', () => {
+    // `true` spawns and exits 0 without speaking MCP — spawned=true but
+    // initializeOk=false, which the new reachability check treats as
+    // "did not actually speak MCP".
+    const r = run(['--stdio=true', '--ci'])
+    expect(r.status).toBe(3)
+    expect(r.stderr).toContain('stdio process did not speak MCP')
+  })
+
+  it('second positional: exits 2 (reviewer: silently dropped)', () => {
+    const r = run(['https://a.example', 'https://b.example'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('unexpected extra argument')
+  })
+
+  it('--format=json + --sarif together: exits 2 with "format conflict"', () => {
+    const r = run(['--format=json', '--sarif', 'https://example.com'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('format conflict')
+  })
+
+  it('`patchbay-audit audit <url>` (muscle memory) gives a clear hint', () => {
+    const r = run(['audit', 'https://example.com'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('no subcommand')
+    expect(r.stderr).not.toContain('no such directory')
+  })
+
+  it('unknown short flag (-x): exits 2', () => {
+    const r = run(['-x', 'https://example.com'])
+    expect(r.status).toBe(2)
+    expect(r.stderr).toContain('unknown short flag: -x')
+  })
+
+  it('error messages do not print "See help" twice', () => {
+    const r = run(['--mystery', 'https://example.com'])
+    expect(r.status).toBe(2)
+    // Exactly one occurrence of the pointer.
+    const matches = r.stderr.match(/patchbay-audit help/g) ?? []
+    expect(matches.length).toBe(1)
   })
 })
