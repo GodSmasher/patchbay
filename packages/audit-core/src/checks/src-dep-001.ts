@@ -114,7 +114,7 @@ export const srcDep001: Check = {
         title: `${name} in known-vulnerable range (${cveId})`,
         evidence: `Repository declares \`${name}\` ${resolvedAny ? 'and the install resolves to a' : 'in a range that admits a'} version affected by ${cveId}:\n${evidenceLines}\n${rule.detail}${transportNote}`,
         fix: rule.fix,
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-dep-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-dep-001',
       })
     }
 
@@ -131,7 +131,7 @@ export const srcDep001: Check = {
         title: `${unparseableByRepo.length} dependency spec${unparseableByRepo.length === 1 ? '' : 's'} could not be evaluated for CVE coverage`,
         evidence: `The following specs use non-registry resolvers (workspace / catalog / file / git / tarball / latest) or an empty / unparseable form, so we can't tell whether they land on a vulnerable version. Review with your lockfile:\n${lines}${more}`,
         fix: 'Pin the affected packages to a concrete version in your lockfile, or set the registry spec explicitly (e.g. `^1.26.0` instead of `catalog:`), so the audit can decide against the vulnerable range.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-dep-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-dep-001',
       })
     }
     return findings

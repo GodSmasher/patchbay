@@ -58,7 +58,7 @@ export const cors001: Check = {
         title: 'CORS Access-Control-Allow-Origin: null (sandbox-bypass)',
         evidence: `At ${r.url}: Access-Control-Allow-Origin is "null". The null origin is produced by sandboxed iframes, data: URLs and some file:// contexts, which any attacker page can craft. A server that echoes it back is treating a forgeable identifier as a trusted origin.`,
         fix: 'Do not echo `null` back as an allowed origin. Keep an explicit allowlist of real origins and return "Access-Control-Allow-Origin: <that-origin>" only when the Origin header matches one of them.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/cors-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/cors-001',
       })
     }
 
@@ -70,7 +70,7 @@ export const cors001: Check = {
         title: 'CORS wildcard headers with credentials',
         evidence: `At ${r.url}: Access-Control-Allow-Headers is "*" and Access-Control-Allow-Credentials is "true". Browsers reject the combination at pre-flight, so it ships broken. More importantly it is the shape of an "allow everything" policy — the first operator who drops the credentials requirement opens the surface to any origin.`,
         fix: 'Enumerate the request headers you actually accept (content-type, authorization, mcp-session-id, ...) instead of wildcarding. If this endpoint is truly public, remove the credentials header instead.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/cors-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/cors-001',
       })
     }
 
@@ -82,7 +82,7 @@ export const cors001: Check = {
         title: 'CORS wildcard methods with credentials',
         evidence: `At ${r.url}: Access-Control-Allow-Methods is "*" and Access-Control-Allow-Credentials is "true". Browsers reject the combination at pre-flight, so it ships broken, and it signals an incoherent CORS policy. Methods must be enumerated when credentials are allowed.`,
         fix: 'List the HTTP methods you actually accept (POST, OPTIONS, GET for SSE) explicitly. If this endpoint is truly public, remove the credentials header instead.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/cors-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/cors-001',
       })
     }
 

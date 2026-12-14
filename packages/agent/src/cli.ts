@@ -314,6 +314,13 @@ async function push(args: string[]) {
 }
 
 async function audit(args: string[]) {
+  // The audit product moved to its own binary: @patchbay-mcp/audit-cli, which
+  // ships `patchbay-audit`. This subcommand stays functional while the
+  // hackathon brand on patchbay-mcp.dev/ is frozen, but prints a one-line
+  // deprecation notice so users migrate off.
+  process.stderr.write(
+    "patchbay audit: deprecated — install @patchbay-mcp/audit-cli for the dedicated binary (`npm i -g @patchbay-mcp/audit-cli && patchbay-audit <target>`). This subcommand will be removed in a future agent release.\n",
+  )
   const positional = args.filter((a) => !a.startsWith('--'))
   const stdioCmd = flagValue(args, '--stdio')
   const target = stdioCmd ?? positional[0]
@@ -417,7 +424,7 @@ async function audit(args: string[]) {
 
   if (publish) {
     try {
-      const base = process.env.PATCHBAY_PUBLISH_URL || 'https://patchbay-mcp.dev'
+      const base = process.env.PATCHBAY_PUBLISH_URL || 'https://patchbay-mcp.dev/audit'
       const res = await fetch(`${base}/api/report`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -465,6 +472,9 @@ async function audit(args: string[]) {
 }
 
 async function auditOauth(args: string[]) {
+  process.stderr.write(
+    "patchbay audit-oauth: deprecated — use `patchbay-audit oauth <url>` from @patchbay-mcp/audit-cli instead. This subcommand will be removed in a future agent release.\n",
+  )
   const positional = args.filter((a) => !a.startsWith('--'))
   const url = positional[0]
   if (!url || !/^https?:\/\//i.test(url)) {

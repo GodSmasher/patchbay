@@ -49,7 +49,7 @@ export const jwtAlg001: Check = {
           title: 'Server accepts JWT with alg=none (forged unsigned bearer)',
           evidence: `tools/list at ${r.url} was accepted (HTTP ${p.httpStatus}) using a bearer token whose JWT header declares {"alg":"none"} and whose signature segment is empty. Per RFC 9068 Section 4, a resource server must reject tokens whose alg does not match a server-configured allowlist; "none" is never a valid alg for an access token. Any anonymous caller can mint a bearer for any subject.`,
           fix: 'Configure the JWT verifier with an explicit algorithm allowlist that excludes "none" (e.g. {algorithms: ["RS256"]} for most IdPs). Reject any token whose header.alg is not in that list before any payload inspection. Verify by replaying the probe: `curl -H "Authorization: Bearer <alg=none-token>" <endpoint>` must return 401.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/jwt-alg-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/jwt-alg-001',
         },
       ]
     }
@@ -62,7 +62,7 @@ export const jwtAlg001: Check = {
         title: 'alg=none JWT probe inconclusive',
         evidence: `tools/list with an alg=none forged bearer returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server enforces alg validation.`,
         fix: 'Retry the probe when the server is reachable.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/jwt-alg-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/jwt-alg-001',
       },
     ]
   },

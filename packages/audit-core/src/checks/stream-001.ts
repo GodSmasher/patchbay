@@ -52,7 +52,7 @@ export const stream001: Check = {
         title: 'Server uses deprecated legacy-SSE transport',
         evidence: `${r.url} was reached over the legacy SSE transport (separate POST + GET /sse). MCP spec revision 2025-06-18 introduced Streamable-HTTP (one endpoint, POST for requests, optional GET upgrade to text/event-stream) and deprecated legacy-SSE, which the 2026-07-28 revision keeps in force.`,
         fix: 'Migrate to Streamable-HTTP. The reference SDKs (official @modelcontextprotocol/sdk, FastMCP, mcp-python) ship Streamable-HTTP handlers and treat legacy-SSE as back-compat only. Once clients you care about have updated, remove the GET /sse endpoint.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/stream-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/stream-001',
       },
     ]
   },

@@ -167,7 +167,7 @@ function runChecks(snapshot: TargetSnapshot, checks: Check[], start: number): Au
         title: `Check ${c.id} crashed`,
         evidence: (e as Error).message,
         fix: 'Report this to patchbay.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/check-crashed',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/check-crashed',
         verification: 'potential-fp',
         affectedComponents: ['audit-core (' + c.id + ')'],
         reproductionSteps: 'Re-run the audit against the same target. If the crash reproduces, open an issue at github.com/GodSmasher/patchbay with the stack.',

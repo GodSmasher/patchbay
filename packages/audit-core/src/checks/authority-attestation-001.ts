@@ -68,7 +68,7 @@ export const authorityAttestation001: Check = {
         title: 'Server advertises off-chain authority attestation',
         evidence: `${r.url} advertises authority-attestation signals in its response headers: ${signals.join('; ')}. The MCP specification does not define authority attestation yet; this is a forward-looking pattern that anchors the server's domain-authority to a verifiable off-chain identity.`,
         fix: 'No action required. This is a positive signal reported as info-level for operators who may want to surface it in client UIs.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/authority-attestation-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/authority-attestation-001',
       },
     ]
   },

@@ -45,7 +45,7 @@ export const implicit001: Check = {
           title: 'Implicit grant (response_type=token) still enabled',
           evidence: `${hp.authorizationEndpoint} responded to response_type=token with ${p.reason ?? 'a success redirect'} (HTTP ${p.httpStatus}). OAuth 2.1 removes the implicit grant; the MCP authorization spec revision 2026-07-28 inherits that. Access tokens delivered in the URL fragment leak into browser history and referer headers.`,
           fix: 'Reject /authorize requests whose response_type is not `code`. Return a 302 redirect with error=unsupported_response_type to the registered redirect_uri. Clients that still rely on the implicit grant should migrate to authorization code + PKCE.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/implicit-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/implicit-001',
           autofixTemplate: 'oauth21',
         },
       ]
@@ -60,7 +60,7 @@ export const implicit001: Check = {
           title: 'Implicit-grant probe inconclusive',
           evidence: `Implicit-grant /authorize probe against ${hp.authorizationEndpoint} returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server would issue an access token on response_type=token.`,
           fix: 'Retry when the server is reachable, or verify by hand that the authorization endpoint rejects response_type=token.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/implicit-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/implicit-001',
         },
       ]
     }

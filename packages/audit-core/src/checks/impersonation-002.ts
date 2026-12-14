@@ -160,7 +160,7 @@ function runImpersonation002(target: TargetSnapshot): CheckOutput[] {
         `A legitimate third-party wrapper is fine — call it "${match.matchedToken} wrapper" or ` +
         `"Unofficial ${match.matchedToken} tools" instead of "Official ${match.matchedToken}" or just "${match.matchedToken}". ` +
         `If the server really IS run by ${match.brand.name}, host it under one of [${match.brand.apexDomains.join(', ')}].`,
-      docsUrl: 'https://patchbay-mcp.dev/docs/impersonation-002',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/impersonation-002',
     },
   ]
 }

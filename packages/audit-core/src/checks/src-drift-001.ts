@@ -62,7 +62,7 @@ export const srcDrift001: Check = {
           `amend commit ${shortSha} (or add a follow-up commit) so manifest and lockfile ` +
           `change together. For CI, add a check that fails when a manifest edit is pushed ` +
           `without the paired lockfile update.`,
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-drift-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-drift-001',
       })
     }
 
@@ -80,7 +80,7 @@ export const srcDrift001: Check = {
           miss.ecosystem === 'npm'
             ? 'Run `npm install` / `pnpm install` / `yarn install` once to generate a lockfile, commit it, and remove any `.gitignore` rule that suppressed it.'
             : 'Switch to a lockfile-tracked workflow: `uv lock`, `poetry lock`, `pdm lock`, or `pip-compile` with a committed constraints.txt, and commit the generated file.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-drift-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-drift-001',
       })
     }
 

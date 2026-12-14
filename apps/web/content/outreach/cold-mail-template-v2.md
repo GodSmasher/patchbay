@@ -48,7 +48,7 @@ has the issues, findings still land with full fix recipes.
 ```
 Hi,
 
-your MCP server at [hostname] currently grades [grade] on our weekly public scan. Before anything else: if the endpoint is intentionally public-by-design (read-only catalog, no user data, no state-changing writes), the Grade [grade] is our scanner's wrong default, not yours. You can downgrade it to info by publishing a short declaration at /.well-known/ai-catalog.json. Shape and docs: https://patchbay-mcp.dev/docs/ai-catalog
+your MCP server at [hostname] currently grades [grade] on our weekly public scan. Before anything else: if the endpoint is intentionally public-by-design (read-only catalog, no user data, no state-changing writes), the Grade [grade] is our scanner's wrong default, not yours. You can downgrade it to info by publishing a short declaration at /.well-known/ai-catalog.json. Shape and docs: https://patchbay-mcp.dev/audit/docs/ai-catalog
 
 If the endpoint is NOT intentionally public, the specific flags our scanner saw:
 

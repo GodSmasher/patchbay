@@ -98,7 +98,7 @@ export const srcShell001: Check = {
           `an attacker who can invoke the tool runs arbitrary commands with the server's privileges.${sanitizerNote} ` +
           `Snippets:\n${snippetList}${moreNote}`,
         fix: toolFix(anchor.kind),
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-shell-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-shell-001',
       })
     }
     return out

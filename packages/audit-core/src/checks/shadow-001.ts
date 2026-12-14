@@ -77,7 +77,7 @@ export const shadow001: Check = {
         title: 'Multiple tools share a normalised name (routing ambiguity)',
         evidence: `The server advertises ${distinct.length} tools whose names normalise to the same key \`${key}\`: ${quoted}. An MCP client that routes by name cannot pick one reliably; the model then selects "the tool whose description fits best", which can flip the destructive branch of a pair. ${anyHeavy ? 'At least one of the colliding names is heavy-write (delete/transfer/send/post/publish/…), so the wrong pick can cause data loss or money movement.' : 'The colliding names are read-shaped or neutral, so the blast radius is bounded.'}`,
         fix: 'Rename the colliding tools so each has a unique canonical form. If the duplicates are aliases on purpose (back-compat for an older client), remove the older ones once clients have migrated. Pick one casing convention (MCP community default is snake_case) and apply it across the whole tool list.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/shadow-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/shadow-001',
       })
     }
 

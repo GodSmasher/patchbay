@@ -47,7 +47,7 @@ export const pkce001: Check = {
           title: 'Authorization code issued without PKCE',
           evidence: `${hp.authorizationEndpoint} issued a redirect with an authorization code for a request that had NO code_challenge parameter (HTTP ${p.httpStatus}). OAuth 2.1 Section 7.5.1 requires PKCE on every authorization code flow; the MCP authorization spec revision 2026-07-28 makes this mandatory for MCP servers. Without PKCE, a stolen authorization code can be redeemed by any party that intercepts it.`,
           fix: 'Reject any /authorize request that lacks a `code_challenge` parameter. Return a 302 redirect with error=invalid_request to the registered redirect_uri, per OAuth 2.1 Section 7.5.1. Do not accept missing PKCE for confidential clients either — OAuth 2.1 removed that exception.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/pkce-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/pkce-001',
           autofixTemplate: 'oauth21',
         },
       ]
@@ -62,7 +62,7 @@ export const pkce001: Check = {
           title: 'PKCE enforcement probe inconclusive',
           evidence: `No-PKCE /authorize probe against ${hp.authorizationEndpoint} returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server would issue a code without PKCE after user consent.`,
           fix: 'Retry when the server is reachable, or verify by hand that the authorization endpoint rejects requests without code_challenge.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/pkce-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/pkce-001',
         },
       ]
     }

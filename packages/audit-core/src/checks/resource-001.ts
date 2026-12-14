@@ -229,7 +229,7 @@ function emit(url: string, findings: SubFinding[]): CheckOutput[] {
     title: f.title,
     evidence: f.evidence,
     fix: f.fix,
-    docsUrl: 'https://patchbay-mcp.dev/docs/resource-001',
+    docsUrl: 'https://patchbay-mcp.dev/audit/docs/resource-001',
     autofixTemplate: 'oauth21',
   }))
 }

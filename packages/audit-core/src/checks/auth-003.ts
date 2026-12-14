@@ -57,7 +57,7 @@ export const auth003: Check = {
         title: 'PKCE S256 not advertised in OAuth metadata',
         evidence: `code_challenge_methods_supported = ${list.length ? JSON.stringify(list) : '(missing)'} at ${r.url}. Per MCP authorization spec revision 2026-07-28 security considerations, when this field does not include "S256" the authorization server is treated as not supporting PKCE and spec-compliant MCP clients MUST refuse to proceed.${noteSuffix}`,
         fix: 'Advertise PKCE in /.well-known/oauth-authorization-server with "code_challenge_methods_supported": ["S256"] and enforce S256 server-side on the token endpoint.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/auth-003',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-003',
         autofixTemplate: 'oauth21',
       },
     ]

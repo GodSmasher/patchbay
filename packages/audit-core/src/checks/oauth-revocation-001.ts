@@ -68,7 +68,7 @@ export const oauthRevocation001: Check = {
         (supportsRefresh ? 'lists `refresh_token` in grant_types_supported' : 'advertises refresh-token lifetime fields') +
         ', but no `revocation_endpoint` is published. Per RFC 7009 the revocation endpoint is how a client tells the AS that a refresh or access token was leaked; without it a compromised token lives until it expires.' + noteSuffix,
       fix: 'Implement RFC 7009 token revocation and advertise the endpoint as `revocation_endpoint` in /.well-known/oauth-authorization-server. Most OAuth hosts (Auth0, Clerk, WorkOS, Keycloak) ship this out of the box — the fix is usually a configuration toggle plus the metadata update. If you deliberately do not revoke tokens (short-lived, one-shot sessions), remove `refresh_token` from grant_types_supported so clients do not store a token they cannot cancel.',
-      docsUrl: 'https://patchbay-mcp.dev/docs/oauth-revocation-001',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/oauth-revocation-001',
     }]
   },
 }

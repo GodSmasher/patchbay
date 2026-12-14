@@ -98,7 +98,7 @@ export const dualResource001: Check = {
           + `. A client that discovers the resource server via the WWW-Authenticate challenge will get a different authorization server than one that discovers via /.well-known/oauth-protected-resource. If either authorization server is weaker than the other on audience, scope or token-lifetime enforcement, a token issued by the weaker AS can be accepted here. This is a token-confusion surface even without an attacker: it reflects an incomplete migration between auth providers.`,
         fix:
           'Pick one authorization-server set and make both discovery paths return it. Either (a) remove the `resource_metadata=` parameter from the WWW-Authenticate challenge and keep only /.well-known/oauth-protected-resource, or (b) point `resource_metadata=` at the exact same URL as the well-known document. Verify that the `authorization_servers` arrays are byte-identical and that the `resource` field matches this endpoint. If this server recently migrated between auth providers, remove the stale PRM artefacts from the previous provider.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/dual-resource-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/dual-resource-001',
       },
     ]
   },

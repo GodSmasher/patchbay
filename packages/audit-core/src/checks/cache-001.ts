@@ -109,7 +109,7 @@ export const cache001: Check = {
           'credentials. This covers the 401 with WWW-Authenticate, /.well-known/oauth-* ' +
           'metadata bodies, token and introspection responses. One-liner in every mainstream ' +
           'framework (Express: res.set("Cache-Control", "no-store"); FastAPI: Response(headers={"Cache-Control":"no-store"})).',
-        docsUrl: 'https://patchbay-mcp.dev/docs/cache-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/cache-001',
       },
     ]
   },

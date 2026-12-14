@@ -85,7 +85,7 @@ ${d.oneLiner}
 
 ${specLine}
 
-Reference: https://patchbay-mcp.dev/docs/${d.id}
+Reference: https://patchbay-mcp.dev/audit/docs/${d.id}
 `
 }
 

@@ -56,7 +56,7 @@ export const srcGitSecret001: Check = {
           `the secret value from every reachable commit (e.g. \`git filter-repo --invert-paths ` +
           `--path ${hit.path}\` or a BFG run), force-push, and tell collaborators to re-clone. Deletion ` +
           `in a follow-up commit is NOT sufficient.`,
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-git-secret-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-git-secret-001',
       }
     })
   },

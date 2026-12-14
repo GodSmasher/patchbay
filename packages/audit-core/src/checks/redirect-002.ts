@@ -47,7 +47,7 @@ export const redirect002: Check = {
           title: 'Authorization code delivered to unregistered redirect_uri',
           evidence: `${hp.authorizationEndpoint} issued a redirect for redirect_uri=https://attacker.example.com/callback although the probe client was registered with redirect_uri=http://127.0.0.1:33419/callback (HTTP ${p.httpStatus}). OAuth 2.1 Section 2.3.1 requires exact-match comparison of redirect_uri against the registered set. Accepting an unregistered redirect turns this authorization server into an open redirector for code exfiltration.`,
           fix: 'Validate redirect_uri with an exact-string comparison (including scheme, host, port, path, and trailing slash) against the client\'s registered redirect_uris. Reject with error=invalid_request when no entry matches. Do not perform a substring, prefix, or host-only comparison.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/redirect-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/redirect-002',
           autofixTemplate: 'oauth21',
         },
       ]
@@ -62,7 +62,7 @@ export const redirect002: Check = {
           title: 'Redirect-URI-mismatch probe inconclusive',
           evidence: `Redirect-URI-mismatch /authorize probe against ${hp.authorizationEndpoint} returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server enforces exact-match redirect_uri comparison.`,
           fix: 'Retry when the server is reachable, or verify by hand that the authorization endpoint rejects unregistered redirect_uri values.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/redirect-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/redirect-002',
         },
       ]
     }

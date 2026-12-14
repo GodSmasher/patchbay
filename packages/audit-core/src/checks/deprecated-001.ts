@@ -45,7 +45,7 @@ export const deprecated001: Check = {
       title: 'Server advertises ' + deprecatedCaps.length + ' deprecated capabilit' + (deprecatedCaps.length === 1 ? 'y' : 'ies'),
       evidence: 'The server advertises deprecated capabilities: ' + deprecatedCaps.map((c) => '`' + c + '`').join(', ') + '. Per MCP 2026-07-28 these are scheduled for earliest removal on 2027-07-28. `logging` lets the server stream arbitrary text into the client\'s context (same injection surface as POISONING-002); `roots` has the client expose filesystem roots to the server. Operators that still negotiate these tend to lag on other hardening work too.',
       fix: 'Remove the deprecated capability from the server\'s advertised set if it is unused (common SDK-template leftover). Plan a replacement before the removal window: structured progress / result messages instead of `logging`; explicit resource URIs instead of `roots`.',
-      docsUrl: 'https://patchbay-mcp.dev/docs/deprecated-001',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/deprecated-001',
     }]
   },
 }

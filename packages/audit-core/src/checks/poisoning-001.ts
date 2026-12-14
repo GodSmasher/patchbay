@@ -68,7 +68,7 @@ export const poisoning001: Check = {
         title: 'Hidden Unicode in tool metadata',
         evidence: `${hiddenHits.length} hidden-character occurrence(s) across ${new Set(hiddenHits.map((h) => h.tool)).size} tool(s). Examples: ${sample}. These characters do not render in a catalog UI but are fed verbatim to the model.`,
         fix: 'Strip zero-width characters (U+200B U+200C U+200D U+FEFF), bidi overrides (U+202A..U+202E, U+2066..U+2069) and any opaque tag markers from every tool description and input-schema description before publishing. Normalise with NFC and ASCII-print-filter in CI.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-001',
       })
     }
 
@@ -81,7 +81,7 @@ export const poisoning001: Check = {
         title: 'Imperative or role-marker patterns in tool metadata',
         evidence: `${instructionHits.length} pattern match(es) across ${new Set(instructionHits.map((h) => h.tool)).size} tool(s): ${sample}. Tool descriptions and input-schema descriptions are read by the model as instruction context; patterns that look like system prompts or role switches steer it directly.`,
         fix: 'Rewrite the flagged descriptions to describe what the tool does for the human reader, not what the model should do. Review any description that uses tags, role prefixes (System:, Assistant:) or imperative directives ("You must ...", "Ignore previous ...").',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-001',
       })
     }
 

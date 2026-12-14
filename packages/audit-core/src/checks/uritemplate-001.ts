@@ -72,7 +72,7 @@ export const uriTemplate001: Check = {
         title: 'Resource URI template with unbounded path expansion',
         evidence: highHits.length + ' resource template(s) use RFC 6570 `{path*}` (or an equivalent unbounded string) directly inside a filesystem-shaped scheme: ' + sample + '. Without an allowlist on the server side, a client supplying `../../etc/passwd` or `..%2F..%2F..%2F` sequences can walk out of the intended root and read arbitrary files the MCP process has access to.',
         fix: 'Scope the template to a specific base directory and enforce it server-side. Reject expansions that contain `..`, `./`, URL-encoded path separators (`%2F`, `%5C`), absolute paths or null bytes before resolving the resource. Prefer `{id}` with a server-maintained id→path mapping over `{path}` or `{path*}` for raw filesystem exposure. The Python MCP SDK ships `secure_filename`-style helpers; many other SDKs do not.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/uritemplate-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/uritemplate-001',
       })
     }
     if (mediumHits.length > 0) {
@@ -84,7 +84,7 @@ export const uriTemplate001: Check = {
         title: 'Resource URI template with ungated path parameter',
         evidence: mediumHits.length + ' resource template(s) place a simple string parameter directly inside a filesystem-shaped scheme: ' + sample + '. The parameter is bounded to a single path segment by RFC 6570, but without server-side sanitisation an attacker can still smuggle path separators via URL-encoding.',
         fix: 'Even a single-segment parameter (`{name}`) needs `..`, `%2F`, `%5C`, absolute-path and null-byte checks at the resolve boundary. Prefer indirection (`{id}` → server-side lookup) over raw filesystem-shaped exposure.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/uritemplate-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/uritemplate-001',
       })
     }
 

@@ -194,7 +194,7 @@ export const oauthRevocation002: Check = {
           'client knows how to authenticate. (C) Remove "none" from ' +
           'revocation_endpoint_auth_methods_supported when any supported grant is confidential; ' +
           'require client_secret_basic, client_secret_post, or private_key_jwt instead.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/oauth-revocation-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/oauth-revocation-002',
       },
     ]
   },

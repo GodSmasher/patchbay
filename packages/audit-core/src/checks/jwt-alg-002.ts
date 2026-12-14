@@ -49,7 +49,7 @@ export const jwtAlg002: Check = {
           title: 'Server accepts HS256 JWT signed with RSA public key (alg confusion)',
           evidence: `tools/list at ${r.url} was accepted (HTTP ${p.httpStatus}) with a bearer token whose header declared {"alg":"HS256"${p.kidUsed ? `,"kid":"${p.kidUsed}"` : ''}} and whose signature was computed as HMAC-SHA256(publicKeyPem, header.payload), where publicKeyPem is the RSA public key from ${p.jwksUri ?? 'the AS JWKS endpoint'}. The verifier is not pinning algorithms per key — the public key is being used as the HMAC secret. CVE-2016-5431 class. Anyone who can read the public JWKS can mint valid tokens.`,
           fix: 'Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). Verify by replaying the probe: a HS256 token built from your RSA public key must return 401.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/jwt-alg-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/jwt-alg-002',
         },
       ]
     }
@@ -62,7 +62,7 @@ export const jwtAlg002: Check = {
         title: 'HS/RS confusion JWT probe inconclusive',
         evidence: `tools/list with a HS256-over-RSA-key forged bearer returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server pins algorithms per key.`,
         fix: 'Retry the probe when the server and its JWKS endpoint are reachable.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/jwt-alg-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/jwt-alg-002',
       },
     ]
   },

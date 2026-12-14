@@ -116,7 +116,7 @@ export const headers001: Check = {
           title: 'Response-header posture not evaluated (WAF challenge intercepted the probe)',
           evidence: `At ${r.url}: the response captured for header analysis came from a CDN WAF challenge, not from the origin. HEADERS-001 is skipped on this scan because judging the challenge page's headers would be misleading. Retry the audit from an IP or client the WAF does not challenge to evaluate the real server posture.`,
           fix: 'If this server is behind a WAF that challenges automated clients, allowlist the scanner source IP or run patchbay from a trusted network. The server-side header posture itself is not what HEADERS-001 saw here.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/headers-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/headers-001',
         },
       ]
     }
@@ -308,7 +308,7 @@ export const headers001: Check = {
       title: f.title,
       evidence: `At ${r.url}: ${f.evidence}`,
       fix: f.fix,
-      docsUrl: 'https://patchbay-mcp.dev/docs/headers-001',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/headers-001',
     }))
   },
 }

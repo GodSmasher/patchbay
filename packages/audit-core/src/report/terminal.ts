@@ -64,11 +64,13 @@ export function renderTerminal(report: AuditReport, opts: TerminalReportOptions 
     if (n > 0) parts.push(`${n} ${s}`)
   }
   const summary = parts.length === 0 ? 'all clean' : parts.join(' · ')
-  lines.push(`  ${summary}  (${report.findings.length} findings, ${(report.durationMs / 1000).toFixed(1)}s)`)
+  const n = report.findings.length
+  const findingWord = n === 1 ? 'finding' : 'findings'
+  lines.push(`  ${summary}  (${n} ${findingWord}, ${(report.durationMs / 1000).toFixed(1)}s)`)
   lines.push('')
 
   if (opts.showCta !== false) {
-    const url = opts.ctaUrl ?? 'https://patchbay-mcp.dev/fix'
+    const url = opts.ctaUrl ?? 'https://patchbay-mcp.dev/audit'
     if (report.findings.length > 0) {
       lines.push('  Want patchbay to generate the fix?')
       lines.push(`  → npx patchbay fix --with-auth   (coming)`)

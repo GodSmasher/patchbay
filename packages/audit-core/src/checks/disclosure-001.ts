@@ -135,7 +135,7 @@ export const disclosure001: Check = {
           'In FastAPI: an @app.exception_handler(Exception) that logs and returns JSONResponse. ' +
           'In MCP: wrap your tools/* handlers so a thrown exception never bubbles through ' +
           'the JSON-RPC envelope with its .stack attached.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/disclosure-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/disclosure-001',
       },
     ]
   },

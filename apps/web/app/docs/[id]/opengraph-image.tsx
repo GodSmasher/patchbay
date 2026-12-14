@@ -107,7 +107,7 @@ export default function Image({ params }: { params: { id: string } }) {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 18, color: '#6b6b6b' }}>
           <div>{doc.spec ?? 'MCP authorization spec'}</div>
-          <div>patchbay-mcp.dev/docs/{doc.id}</div>
+          <div>patchbay-mcp.dev/audit/docs/{doc.id}</div>
         </div>
       </div>
     ),

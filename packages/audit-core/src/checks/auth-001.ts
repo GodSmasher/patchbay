@@ -34,7 +34,7 @@ export const auth001: Check = {
           title: 'Public, documented no-auth pattern',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server publishes /.well-known/ai-catalog.json declaring this is intentional (${r.publicByDesignEvidence ?? 'no-auth posture'}). No fix needed.`,
           fix: 'If this server mutates state on behalf of the caller rather than the end-user (e.g. a broker that signs on behalf of a wallet), the ai-catalog declaration is misleading; serve OAuth 2.1 instead.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -53,7 +53,7 @@ export const auth001: Check = {
           title: 'Public read-only server declared via PRM (no authorization_servers)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server serves /.well-known/oauth-protected-resource with no authorization_servers and no bearer_methods_supported, which is a conformant RFC 9728 signal that no OAuth flow applies. No fix needed.`,
           fix: 'If this server actually mutates state for end-users, publish authorization_servers and bearer_methods_supported in PRM so the OAuth flow is discoverable; otherwise this posture is fine.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -73,7 +73,7 @@ export const auth001: Check = {
           title: 'Public read-only server declared via tool annotations',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Every tool carries annotation readOnlyHint: true with no destructiveHint: true. Operator-declared read-only per MCP 2026-07-28 tool annotations. ANNOTATIONS-001 runs in parallel and will flag any tool whose name contradicts the annotation (e.g. destructive-named tool with readOnlyHint: true).`,
           fix: 'No fix needed if the annotations reflect reality. If any tool actually mutates state, remove the readOnlyHint on that tool (or set destructiveHint: true) so AUTH-001 fires with correct severity.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -96,7 +96,7 @@ export const auth001: Check = {
           title: 'Auto-detected public read-only server (no write-shaped tools)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Every tool name is read-shaped (get / list / search / fetch / read / query / show / describe / view / lookup / find / inspect / explain / no-verb) with zero write-shaped tokens. Treating as public-by-design. If any of these tools actually mutate state, publish /.well-known/ai-catalog.json to document the posture and add a write-shaped tool name for the mutating path.`,
           fix: 'No fix needed if the server is in fact read-only. If any tool mutates state, rename it to carry the write verb (create_/update_/send_/delete_) so this heuristic re-classifies and the correct severity fires; alternatively serve OAuth 2.1.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -127,7 +127,7 @@ export const auth001: Check = {
           title: `Platform-IAM-protected (${iamPlatform})`,
           evidence: `tools/list returned ${r.tools.length} tool(s) without MCP-level credentials at ${r.url}. Host matches ${iamPlatform} pattern: the authentication layer is enforced by the hosting platform (service accounts, signed requests, or managed identities), not by MCP bearer tokens. tools/list is discovery; tools/call requires platform credentials.`,
           fix: 'No action needed if the host truly enforces IAM on tools/call. patchbay does not attempt mutating calls to verify, so this is downgraded to info rather than critical.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -142,7 +142,7 @@ export const auth001: Check = {
           title: 'Public read-only server (no auth)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. All tool names look read-only (get/list/search/...). This is a documented pattern for public data servers, not necessarily a vulnerability.`,
           fix: 'If this server is intended to be public and read-only, no action needed. If any tool mutates state, add OAuth 2.1.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         },
       ]
     }
@@ -165,7 +165,7 @@ export const auth001: Check = {
           title: 'No authentication required (scaffolding/ambiguous-mutation tools)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Only scaffolding-shaped mutations detected (start_/run_/execute_/init_/…): ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}. Scanner cannot prove these alter third-party state without issuing a destructive call.`,
           fix: 'If these tools genuinely mutate state (local disk, remote service, user data), require OAuth 2.1 bearer tokens. If they are read-only / client-local dev helpers, document the no-auth posture via /.well-known/ai-catalog.json.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
           autofixTemplate: 'oauth21',
         },
       ]
@@ -179,7 +179,7 @@ export const auth001: Check = {
         title: 'No authentication required (server has write tools)',
         evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Heavy-write tool(s) detected: ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}.`,
         fix: 'Require OAuth 2.1 bearer tokens. Serve /.well-known/oauth-protected-resource and reject unauthenticated requests on initialize and tools/* endpoints.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         autofixTemplate: 'oauth21',
       },
     ]

@@ -44,7 +44,7 @@ export const pkce002: Check = {
           title: 'Authorization server accepts plain PKCE',
           evidence: `${hp.authorizationEndpoint} issued an authorization code for a request with code_challenge_method=plain (HTTP ${p.httpStatus}). OAuth 2.1 Section 7.5.2 removed the plain method; the server must require S256. With plain, challenge and verifier are identical, so intercepting the authorization request also reveals the verifier.`,
           fix: 'Reject any /authorize request whose code_challenge_method is not `S256`. Return a 302 redirect with error=invalid_request. The removal of `plain` is explicit in OAuth 2.1 and has been RECOMMENDED since RFC 7636.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/pkce-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/pkce-002',
           autofixTemplate: 'oauth21',
         },
       ]
@@ -59,7 +59,7 @@ export const pkce002: Check = {
           title: 'Plain-PKCE probe inconclusive',
           evidence: `Plain-PKCE /authorize probe against ${hp.authorizationEndpoint} returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server would issue a code with code_challenge_method=plain.`,
           fix: 'Retry when the server is reachable, or verify by hand that the authorization endpoint rejects code_challenge_method=plain.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/pkce-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/pkce-002',
         },
       ]
     }

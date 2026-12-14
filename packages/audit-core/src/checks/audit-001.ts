@@ -81,7 +81,7 @@ export const audit001: Check = {
         title: 'No request-id or trace header (tool invocations cannot be audited)',
         evidence: `The server's response carried no request-id, correlation-id or W3C trace header (checked: ${TRACE_HEADERS.join(', ')}), and the tool list includes ${scope}. Without a per-request identifier, operators cannot correlate a specific tool invocation to a log line post-hoc, which blocks incident response and compliance evidence for destructive actions.`,
         fix: 'Emit a per-request identifier on every response. The de facto standard is `x-request-id` (a UUID or hex string); the standards-track choice is W3C `traceparent` (RFC 9411, OpenTelemetry). Most web frameworks ship this as one line of middleware (e.g. Express: `app.use(require("express-request-id")())`; Fastify: `app.register(require("fastify-request-id"))`; Starlette: `app.add_middleware(RequestIDMiddleware)`). Log the same identifier alongside every tool call so a reader can search it after the fact.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/audit-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/audit-001',
       },
     ]
   },

@@ -61,7 +61,7 @@ export const manifest001: Check = {
         title: titleFor(severity, delta),
         evidence,
         fix,
-        docsUrl: 'https://patchbay-mcp.dev/docs/manifest-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/manifest-001',
       },
     ]
   },

@@ -71,7 +71,7 @@ export const rate001: Check = {
         title: 'No rate-limit telemetry header',
         evidence: `At ${r.url}: the response carried no rate-limit header (checked: ${RATE_HEADERS.join(', ')}), and the tool list exposes ${scope}. A client that bursts calls has no signal to back off; an operator reviewing logs cannot prove a throttle fired.`,
         fix: 'Emit the standard rate-limit headers on every response: `ratelimit-limit: <N>`, `ratelimit-remaining: <N>`, `ratelimit-reset: <seconds>` (draft-ietf-httpapi-ratelimit-headers). On 429 responses also set `retry-after: <seconds>`. Most reverse proxies and API frameworks ship this as middleware (nginx: `limit_req_zone`; Cloudflare: Rate Limiting rules; Express: `express-rate-limit`).',
-        docsUrl: 'https://patchbay-mcp.dev/docs/rate-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/rate-001',
       },
     ]
   },

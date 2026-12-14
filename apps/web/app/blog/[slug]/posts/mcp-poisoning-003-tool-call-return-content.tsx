@@ -110,7 +110,7 @@ export function McpPoisoning003ToolCallReturnContent() {
         first. Email, GitHub issue, or a reply to the scan-result email we send with the report
         URL. We publish the per-check scope policy at{' '}
         <Link href="/docs/scopes" className={A}>
-          patchbay-mcp.dev/docs/scopes
+          patchbay-mcp.dev/audit/docs/scopes
         </Link>{' '}
         so everyone sees the same line.
       </p>

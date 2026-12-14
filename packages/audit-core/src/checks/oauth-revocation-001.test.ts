@@ -18,7 +18,7 @@ describe('OAUTH-REVOCATION-001', () => {
     expect(findings[0]?.severity).toBe('medium')
     expect(findings[0]?.confidence).toBe('high')
     expect(findings[0]?.evidence).toContain('lists `refresh_token` in grant_types_supported')
-    expect(findings[0]?.docsUrl).toBe('https://patchbay-mcp.dev/docs/oauth-revocation-001')
+    expect(findings[0]?.docsUrl).toBe('https://patchbay-mcp.dev/audit/docs/oauth-revocation-001')
   })
 
   it('fires when only refresh_token_expires_in is advertised', () => {
