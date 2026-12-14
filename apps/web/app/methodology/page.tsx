@@ -120,6 +120,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'CORS-001',
+    category: 'Transport / Headers',
+    primarySource: 'Fetch standard CORS section + browser pre-flight semantics',
+    confidence: 'HIGH',
+  },
+  {
     check: 'DEPRECATED-001',
     category: 'MCP',
     primarySource: 'MCP spec revision history: sampling, logging, roots capabilities deprecated',
@@ -222,6 +228,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'CONTEXTUAL',
   },
   {
+    check: 'RATE-001',
+    category: 'Observability / Resilience',
+    primarySource: 'draft-ietf-httpapi-ratelimit-headers + GitHub/Twitter de-facto conventions',
+    confidence: 'MEDIUM',
+  },
+  {
     check: 'REDIRECT-001',
     category: 'OAuth / Native',
     primarySource: 'RFC 8252 §8.3 loopback IP literal equivalence',
@@ -310,6 +322,12 @@ const CHECK_MATRIX: CheckRow[] = [
     category: 'Code',
     primarySource: 'CWE-78 Improper Neutralization of Special Elements used in an OS Command + OWASP ASVS V5.3.4',
     confidence: 'CONTEXTUAL',
+  },
+  {
+    check: 'STREAM-001',
+    category: 'Transport',
+    primarySource: 'MCP spec revision 2025-06-18: Streamable-HTTP transport introduced, legacy SSE deprecated',
+    confidence: 'HIGH',
   },
   {
     check: 'TRANSPORT-001',

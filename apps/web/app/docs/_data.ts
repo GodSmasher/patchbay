@@ -145,6 +145,77 @@ A correctly configured server returns 401.`,
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
   },
   {
+    id: 'cors-001',
+    title: 'CORS policy misconfigured',
+    severity: 'high',
+    oneLiner: 'The CORS response headers include patterns the Fetch standard rejects at pre-flight (null origin, wildcard headers with credentials, wildcard methods with credentials).',
+    whatItMeans: `HEADERS-001.11 catches the single highest-severity CORS bug: Access-Control-Allow-Origin "*" paired with Credentials "true". This check surfaces the next-worst patterns, each shipping as its own finding so an operator can fix them independently.
+
+  1. Access-Control-Allow-Origin: null. The "null" origin is produced by sandboxed iframes, data: URLs and some file:// contexts. Any attacker page can craft it. A server that echoes it back is treating a forgeable identifier as a trusted origin.
+
+  2. Access-Control-Allow-Headers: * paired with Access-Control-Allow-Credentials: true. CORS "*" in the request-headers list behaves like the Origin wildcard: with credentials, browsers reject at pre-flight time, but it is a clear signal of a misconfigured allow-everything policy.
+
+  3. Access-Control-Allow-Methods: * paired with Credentials: true. Same shape as #2, different header.
+
+All three ship as "high" (not "critical") because browsers refuse to actually honor these combinations at request time, so there is no direct auth-bypass today. The signal is of an incoherent policy that trips the first time someone lifts credentials off. Confidence is high: value-match reads of headers.`,
+    howToFix: `Replace null and wildcards with explicit allowlists:
+
+  Access-Control-Allow-Origin: https://your-real-app.example   (echo back only matched origins)
+  Access-Control-Allow-Headers: content-type, authorization, mcp-session-id
+  Access-Control-Allow-Methods: POST, OPTIONS, GET
+
+If the endpoint is truly public and needs no credentials, remove Access-Control-Allow-Credentials instead.`,
+    spec: 'Fetch standard CORS section',
+    specUrl: 'https://fetch.spec.whatwg.org/#http-cors-protocol',
+  },
+  {
+    id: 'stream-001',
+    title: 'Server uses deprecated legacy-SSE transport',
+    severity: 'low',
+    oneLiner: 'The server was reached via the legacy SSE transport (separate POST plus long-lived GET /sse) instead of the modern Streamable-HTTP transport.',
+    whatItMeans: `The MCP spec revision 2025-06-18 introduced Streamable-HTTP (one endpoint, POST for requests, optional GET upgrade to text/event-stream) and marked legacy-SSE as deprecated-but-allowed for backwards compatibility. The 2026-07-28 revision keeps the deprecation in force.
+
+Legacy-SSE has two operational drawbacks the modern transport fixes:
+
+  Connection coupling. The client must maintain a long-lived SSE connection AND a correlated POST channel. Load balancers, ingress controllers and middleboxes break this pair more often than the single-endpoint model.
+
+  Session identity split. Some legacy-SSE implementations tied session identity to the SSE connection id without a server-side Mcp-Session-Id, which is where SESSION-BINDING-001 gets its name. Streamable-HTTP forced the session binding into one explicit header.
+
+Fires low: the server still works for clients that can speak either transport, this is a forward-compat signal, not a vulnerability.`,
+    howToFix: `Migrate to Streamable-HTTP. The reference SDKs — official @modelcontextprotocol/sdk, FastMCP, mcp-python — ship Streamable-HTTP handlers and treat legacy-SSE as back-compat only. Once clients you care about have updated, remove the GET /sse endpoint and serve both POST and GET upgrade on the same path.`,
+    spec: 'MCP spec revision 2025-06-18 (Streamable-HTTP)',
+    specUrl: 'https://modelcontextprotocol.io/specification/basic/transports',
+  },
+  {
+    id: 'rate-001',
+    title: 'No rate-limit telemetry header',
+    severity: 'low',
+    oneLiner: 'The server exposes write-shaped tools but its HTTP response carries no rate-limit header, so clients cannot back off gracefully.',
+    whatItMeans: `Automated clients hitting a write endpoint need a signal to back off against. Without one, every client defaults to retrying on failure, which turns an incident into a thundering herd. Operators reviewing logs cannot prove a throttle fired either.
+
+This check reads the response headers and looks for any of the common rate-limit telemetry identifiers:
+
+  draft-ietf-httpapi-ratelimit-headers (standards track):
+    ratelimit, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy
+
+  GitHub / Twitter family (de facto):
+    x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, x-ratelimit-used, x-ratelimit-resource
+
+  429-partner (RFC 7231):
+    retry-after
+
+If none is present AND the server exposes at least one write-shaped tool, the finding fires. Severity is low when a heavy-write tool is present (delete, transfer, post, publish, pay, …) and info when only scaffolding writes are present. Confidence is medium: a reverse proxy can strip these, and the scanner sees one response.`,
+    howToFix: `Emit the standard rate-limit headers on every response:
+
+  ratelimit-limit: 100
+  ratelimit-remaining: 42
+  ratelimit-reset: 60
+
+On 429 responses also set retry-after. Most reverse proxies and API frameworks ship this as middleware (nginx: limit_req_zone, Cloudflare Rate Limiting rules, Express: express-rate-limit, FastAPI: slowapi).`,
+    spec: 'draft-ietf-httpapi-ratelimit-headers',
+    specUrl: 'https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/',
+  },
+  {
     id: 'shadow-001',
     title: 'Multiple tools share a normalised name (routing ambiguity)',
     severity: 'medium',

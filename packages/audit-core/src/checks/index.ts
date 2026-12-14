@@ -3,6 +3,7 @@ import { audience001 } from './audience-001'
 import { audience002 } from './audience-002'
 import { audit001 } from './audit-001'
 import { auth001 } from './auth-001'
+import { cors001 } from './cors-001'
 import { auth002 } from './auth-002'
 import { auth003 } from './auth-003'
 import { auth004 } from './auth-004'
@@ -41,7 +42,9 @@ import { scope001 } from './scope-001'
 import { scope002 } from './scope-002'
 import { secret001 } from './secret-001'
 import { secret002 } from './secret-002'
+import { rate001 } from './rate-001'
 import { shadow001 } from './shadow-001'
+import { stream001 } from './stream-001'
 import { srcDep001 } from './src-dep-001'
 import { srcDrift001 } from './src-drift-001'
 import { srcGitSecret001 } from './src-git-secret-001'
@@ -99,6 +102,9 @@ export const ALL_CHECKS: Check[] = [
   jwtAlg001,
   jwtAlg002,
   shadow001,
+  cors001,
+  stream001,
+  rate001,
 ]
 
 export {
@@ -131,5 +137,5 @@ export {
   oauthRevocation001,
   sdkCve001,
   resource001,
-  probe001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, transport001, transport002,
+  cors001, probe001, rate001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, stream001, transport001, transport002,
 }

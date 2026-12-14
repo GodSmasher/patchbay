@@ -115,6 +115,24 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'POST tools/list to {{target}}. Normalise each tool name by lowercasing and stripping every non-alphanumeric character. If two or more distinct raw names collapse to the same normalised key (e.g. read_file + readFile → readfile), the server exposes a tool-name collision. Clients that route by name cannot pick one deterministically; the model picks by description.',
     remediation: 'Rename the colliding tools so each has a unique canonical form. Pick one casing convention (MCP community default is snake_case) and apply it across the whole tool list. If a duplicate exists as a back-compat alias for an older client, remove it once clients have migrated.',
   },
+  'CORS-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (CORS policy on the MCP endpoint)'],
+    reproductionSteps: 'Send an OPTIONS pre-flight to {{target}} with Origin: https://attacker.example and Access-Control-Request-Headers: authorization. Read the response. ACAO "null" is sandbox-bypass; ACAH "*" or ACAM "*" paired with ACAC "true" is an incoherent allow-everything policy that ships broken.',
+    remediation: 'Replace null and wildcard values with explicit allowlists: ACAO echoes back only real origins that match a server-side allowlist; ACAH enumerates the request headers you actually accept; ACAM enumerates the HTTP methods you actually accept. Remove ACAC "true" where the endpoint is public.',
+  },
+  'STREAM-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (transport layer)'],
+    reproductionSteps: 'Probe {{target}} with the MCP transport-negotiation sequence. If the server only answers on a separate POST endpoint plus a long-lived GET /sse connection (and refuses Streamable-HTTP), it is on the deprecated legacy-SSE transport.',
+    remediation: 'Migrate to Streamable-HTTP (MCP spec 2025-06-18). The reference SDKs ship Streamable-HTTP handlers and treat legacy-SSE as back-compat only. Once your known clients have updated, remove the GET /sse endpoint and serve both POST and GET upgrade on one path.',
+  },
+  'RATE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)'],
+    reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, x-ratelimit-used, x-ratelimit-resource, retry-after is present, and the server exposes write-shaped tools, there is no signal for a client to back off against.',
+    remediation: 'Emit the draft-ietf-httpapi-ratelimit-headers on every response: ratelimit-limit, ratelimit-remaining, ratelimit-reset. On 429 set retry-after. Available as middleware in nginx (limit_req_zone), Cloudflare Rate Limiting, express-rate-limit, FastAPI slowapi.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {
