@@ -16,9 +16,20 @@ export const DOCS: DocEntry[] = [
     id: 'auth-001',
     title: 'No authentication required',
     severity: 'critical',
-    oneLiner: 'Server returns tools/list without any credential and at least one tool name looks mutating.',
-    whatItMeans: `patchbay audit calls the server's tools/list endpoint without any Authorization or x-api-key header. If the server returns a tool list, no authentication is being enforced. The check is only critical when at least one tool name reads as mutating (create/delete/send/execute/start-...). A server that only exposes read-shaped tools (get/list/search/...) is downgraded to info level and labelled "public read-only server", which the MCP spec documents as a legitimate pattern for public data endpoints.`,
-    howToFix: `Require OAuth 2.1 bearer tokens on initialize and tools/*. Serve /.well-known/oauth-protected-resource pointing to an authorization server and reject unauthenticated calls with 401. If this server is intended to be public read-only, no action needed; the finding will downgrade automatically once no mutating tool names are present.`,
+    oneLiner: 'Server returns tools/list without any credential. Severity depends on what the tools do: critical for heavy writes, high for ambiguous mutations, info for a documented public read-only posture.',
+    whatItMeans: `patchbay audit calls the server's tools/list endpoint without any Authorization or x-api-key header. If the server returns a tool list, no authentication is being enforced. What that means depends on context, so AUTH-001 fires on a three-tier severity shape rather than a flat critical:
+
+  critical  server has heavy-write tool names (send_/delete_/charge_/update_/create_) and requires no auth.
+  high      server has scaffolding or ambiguous-mutation tool names (start_/run_/execute_/init_) and requires no auth — the scanner cannot prove without issuing a destructive call whether these alter third-party state.
+  info      server declares a legitimate public posture, one of five ways:
+              · publishes /.well-known/ai-catalog.json saying "no-auth by design"
+              · serves /.well-known/oauth-protected-resource with no authorization_servers and no bearer_methods_supported (RFC 9728 signal for public read-only)
+              · every tool carries annotation readOnlyHint: true and none carries destructiveHint: true
+              · auto-detected read-only catalog (every tool name is read-shaped: get/list/search/fetch/read/query/show/describe/view/lookup/find/inspect/explain, no write tokens)
+              · host matches a platform-IAM pattern where the auth layer is transport-level, not MCP bearer (*.googleapis.com, *.amazonaws.com, *.azure.com); tools/list is public discovery, tools/call enforces IAM out of band
+
+An AUTH-001 hit in the checkCounts on /audit therefore does NOT mean "auth gap" — it means "the check evaluated this server and emitted a finding", and the vast majority of fires on an open-source MCP registry land in the info tier. The actual auth-gap number is the sum of critical + high fires. On the 2026-12-12 full-registry sweep, that was 3,412 of 19,533 reachable servers (17.5 %), not 17,889 (91.6 %).`,
+    howToFix: `For a critical or high finding: require OAuth 2.1 bearer tokens on initialize and tools/*. Serve /.well-known/oauth-protected-resource pointing to an authorization server and reject unauthenticated calls with 401. For an info finding: no action needed if the posture is in fact public read-only. If any tool mutates state, declare the posture via /.well-known/ai-catalog.json (if the server is intentionally public) or rename the tool to carry a write verb so the check re-classifies to high or critical.`,
     spec: 'MCP authorization spec (2025-06-18)',
     specUrl: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization',
   },
