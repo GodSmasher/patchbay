@@ -216,6 +216,102 @@ On 429 responses also set retry-after. Most reverse proxies and API frameworks s
     specUrl: 'https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/',
   },
   {
+    id: 'cache-001',
+    title: 'Credential-adjacent response missing Cache-Control: no-store',
+    severity: 'low',
+    oneLiner: "A response that carries, challenges for, or describes credentials ships without Cache-Control: no-store, so a shared proxy or browser cache on the path can retain the token response.",
+    whatItMeans: `RFC 6749 §5.1 is explicit about this. Any response that carries tokens, credentials, or OAuth metadata MUST include Cache-Control: no-store. MCP's authorization spec inherits it. Without the directive, an intermediate HTTP cache (CDN edge, corporate proxy, user-agent cache) can keep a 401 challenge, a token body, or a /.well-known/oauth-* response in storage. The follow-on risk is the specific intermediate: a shared cache can hand a credential-adjacent response to an unrelated caller, or serve a stale metadata document that points at a rotated endpoint.
+
+This check is deliberately conservative. It only fires when the captured response is credentials-adjacent, by one of:
+
+  - a WWW-Authenticate: Bearer challenge on the first reachable response,
+  - an OAuth authorization server metadata body (oauthAuthServer captured),
+  - an OAuth protected-resource metadata body (oauthProtectedResource captured).
+
+If none of those apply, CACHE-001 stays silent. Any other cache posture question belongs to HEADERS-001, which rates the server's general-purpose cache hygiene.`,
+    howToFix: `Set Cache-Control: no-store on every credential-adjacent response. The one-liner in every mainstream framework:
+
+  Express:  res.set('Cache-Control', 'no-store')
+  FastAPI:  Response(headers={'Cache-Control': 'no-store'})
+  Go:       w.Header().Set("Cache-Control", "no-store")
+  Rails:    response.headers['Cache-Control'] = 'no-store'
+
+If your server pre-dates HTTP/1.1 intermediaries in the path, also set Pragma: no-cache. Apply it to every route that returns a token, challenges for one, or serves /.well-known/oauth-authorization-server or /.well-known/oauth-protected-resource.`,
+    spec: 'RFC 6749 §5.1',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc6749#section-5.1',
+  },
+  {
+    id: 'oauth-revocation-002',
+    title: 'AS revocation_endpoint declared but posture violates RFC 7009',
+    severity: 'medium',
+    oneLiner: 'Authorization server metadata declares a revocation_endpoint, but it is HTTP, or cross-host with no declared client-auth methods, or declares "none" as an auth method while supporting confidential-client grants.',
+    whatItMeans: `OAUTH-REVOCATION-001 fires when the AS mints refresh tokens and has NO revocation endpoint. OAUTH-REVOCATION-002 covers the next class of failures: the endpoint is declared but at a location that either breaks the RFC or gives the client no path to use it safely.
+
+Three independent flaws, any of which trips this check:
+
+  (A) revocation_endpoint starts with http://. RFC 7009 §4.1 requires TLS because the endpoint receives tokens in the request body. HIGH severity; the plaintext token on the wire is the whole point of the rule.
+
+  (B) revocation_endpoint is hosted on a different registrable domain than the issuer AND revocation_endpoint_auth_methods_supported is not declared. The spec allows the AS to delegate the endpoint, but without a declared auth contract the client cannot prove ownership of the token being revoked. Any caller who guesses a token value can revoke it, which is a denial-of-service vector against legitimate clients.
+
+  (C) revocation_endpoint_auth_methods_supported contains only "none", and grant_types_supported includes a confidential-client grant (client_credentials, authorization_code, refresh_token). Unauthenticated revocation plus confidential clients means anyone who learns a token can revoke it; the intended authentication was meant to gate this and is bypassed.
+
+The three flaws are reported together under one finding. Severity is "high" when (A) applies, "medium" otherwise.`,
+    howToFix: `For each flaw that fires:
+
+  (A) Switch the revocation_endpoint to HTTPS. This is a one-line change in the AS configuration and mandatory per RFC 7009 §4.1.
+
+  (B) Host the revocation_endpoint under the same registrable domain as the issuer (e.g. both under example.com). If you must delegate to another host, declare revocation_endpoint_auth_methods_supported explicitly so a client knows how to authenticate against it.
+
+  (C) Remove "none" from revocation_endpoint_auth_methods_supported whenever any supported grant is confidential. Require client_secret_basic, client_secret_post, or private_key_jwt. A public-only AS (device_code only, no confidential clients) can keep "none".`,
+    spec: 'RFC 7009 §2.1 + §4.1',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc7009',
+  },
+  {
+    id: 'disclosure-001',
+    title: 'Server error output discloses internal paths or stack frames',
+    severity: 'medium',
+    oneLiner: 'The server returns, on an error path, strings that identify the filesystem layout, a developer workstation, a Node or Python stack frame, or a process.env reference. OWASP MCP Top 10 MCP03.',
+    whatItMeans: `OWASP MCP Top 10 MCP03 covers sensitive information disclosure. The common shape in MCP is an error response that Express or FastAPI would, by default, dress up with the full exception plus its stack trace. A caller who provokes an unhandled error gets back the server's filesystem layout, Node or Python frame paths, environment variable names, or the name of the developer workstation the server was built on.
+
+What we look for in the captured error haystack (rawErrors on a remote probe; stderrSnippet + rawErrors on a stdio probe):
+
+  absolute-posix-home:    /home/<user>/            (dev-box leak)
+  absolute-posix-root:    /root/                   (container-root leak)
+  absolute-posix-user:    /Users/<user>/           (macOS dev-box leak)
+  build-root:             /vercel/build/           (CI build path leak)
+  stack-at-anonymous:     at <sym> (<path>:<n>:<n>) (Node.js stack frame)
+  stack-file-url:         file:///.../*.mjs         (ESM stack frames)
+  python-stack:           File "<path>", line <n>, in <sym>
+  environ-dump:           process.env.<KEY>
+  node-modules:           node_modules/            (project layout)
+
+Severity is "medium" for any home/root/user/build-root/stack/env hit, "low" when only node_modules/ shows up on its own. Multiple matches in one error are deduplicated by label; one stack trace is one finding, not ten.
+
+We deliberately do NOT fire on /tmp/ or /var/ because scanners, mock servers, and CI fixtures legitimately echo them; the FP cost would outweigh the finding.`,
+    howToFix: `Install a global error handler that returns a generic shape to the caller and writes the raw stack only to the server's own logs:
+
+  Express:
+    app.use((err, req, res, _next) => {
+      logger.error(err)
+      res.status(500).json({ error: 'internal_error', request_id: req.id })
+    })
+
+  FastAPI:
+    @app.exception_handler(Exception)
+    async def catch_all(req, exc):
+        logger.exception(exc)
+        return JSONResponse({ 'error': 'internal_error' }, status_code=500)
+
+  MCP wrappers:
+    Catch exceptions inside each tools/* handler so a throw never bubbles
+    through the JSON-RPC envelope with .stack attached. Return the error
+    as a plain JSON-RPC error object with a sanitised message.
+
+The log line stays attached to a request_id the operator can find; the caller gets back the request_id plus a shape that tells them nothing about the server's filesystem or runtime.`,
+    spec: 'OWASP MCP Top 10 MCP03',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
     id: 'impersonation-002',
     title: 'Server claims a reserved brand it does not own',
     severity: 'high',

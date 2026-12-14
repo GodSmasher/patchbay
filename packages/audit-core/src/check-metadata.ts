@@ -139,6 +139,24 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Run initialize against {{target}} and read serverInfo.name. Tokenise it on non-alphanumerics and check whether any token EXACTLY matches a reserved brand (openai, github, slack, shopify, ...). If it does, and the name either equals the brand verbatim or carries an "official"/"verified"/"by X" claim, and the host is not a subdomain of one of that brand`s owned apex domains, the server is claiming an identity it does not control.',
     remediation: 'Rename the server so it does not pass itself off as the brand. A legitimate third-party wrapper is fine as "brand wrapper" or "unofficial brand tools"; it is NOT fine as "Official brand" or just "brand". If the server really is run by the brand, host it on one of the brand`s own apex domains.',
   },
+  'CACHE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)'],
+    reproductionSteps: 'POST tools/list to {{target}} without a token, or GET /.well-known/oauth-authorization-server. If the response is credentials-adjacent (WWW-Authenticate: Bearer, or an OAuth metadata body) and its Cache-Control header does NOT contain "no-store", the response is cacheable by intermediaries. RFC 6749 §5.1 mandates Cache-Control: no-store on token and credential responses.',
+    remediation: 'Set Cache-Control: no-store (and optionally Pragma: no-cache for HTTP/1.0 intermediaries) on every response that carries, challenges for, or describes credentials. One-liner in every framework: Express `res.set("Cache-Control","no-store")`, FastAPI `Response(headers={"Cache-Control":"no-store"})`, Go `w.Header().Set("Cache-Control","no-store")`.',
+  },
+  'OAUTH-REVOCATION-002': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}} (authorization server revocation endpoint)'],
+    reproductionSteps: 'Fetch the authorization server metadata at {{target}} (/.well-known/oauth-authorization-server). If revocation_endpoint is declared and (A) begins with http://, OR (B) its host differs from the issuer host with no revocation_endpoint_auth_methods_supported declared, OR (C) revocation_endpoint_auth_methods_supported is ["none"] while grant_types_supported includes a confidential-client grant, the revocation path breaks RFC 7009.',
+    remediation: '(A) Switch the revocation_endpoint to HTTPS (RFC 7009 §4.1 is mandatory). (B) Host the revocation_endpoint under the same registrable domain as the issuer, or declare revocation_endpoint_auth_methods_supported explicitly so a client knows how to authenticate. (C) Remove "none" from revocation_endpoint_auth_methods_supported when any supported grant is confidential; require client_secret_basic, client_secret_post or private_key_jwt.',
+  },
+  'DISCLOSURE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (error-path output)'],
+    reproductionSteps: 'POST malformed JSON-RPC to {{target}} and read the response body, or spawn the stdio server and read its stderr on an initialize failure. If the captured text matches any of /home/<user>/, /root/<name>, /Users/<user>/, /vercel/build/, a Node.js `at <sym> (<path>:<n>:<n>)` stack frame, a Python traceback, a process.env.<KEY> reference, or node_modules/, the server leaks state via its error path.',
+    remediation: 'Install a global error handler that returns a generic shape (e.g. `{ error: "internal_error", request_id }`) and writes the raw stack only to logs. Express: `app.use((err,req,res,_n) => { res.status(500).json({error:"internal_error"}); logger.error(err) })`. FastAPI: an `@app.exception_handler(Exception)` returning a sanitised JSONResponse. For MCP, wrap tools/* handlers so a thrown exception never bubbles through the JSON-RPC envelope with its .stack attached.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {

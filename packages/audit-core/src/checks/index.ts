@@ -3,7 +3,9 @@ import { audience001 } from './audience-001'
 import { audience002 } from './audience-002'
 import { audit001 } from './audit-001'
 import { auth001 } from './auth-001'
+import { cache001 } from './cache-001'
 import { cors001 } from './cors-001'
+import { disclosure001 } from './disclosure-001'
 import { auth002 } from './auth-002'
 import { auth003 } from './auth-003'
 import { auth004 } from './auth-004'
@@ -34,6 +36,7 @@ import { uriTemplate001 } from './uritemplate-001'
 import { sampling001 } from './sampling-001'
 import { deprecated001 } from './deprecated-001'
 import { oauthRevocation001 } from './oauth-revocation-001'
+import { oauthRevocation002 } from './oauth-revocation-002'
 import { sdkCve001 } from './sdk-cve-001'
 import { resource001 } from './resource-001'
 import { probe001 } from './probe-001'
@@ -107,6 +110,9 @@ export const ALL_CHECKS: Check[] = [
   stream001,
   rate001,
   impersonation002,
+  cache001,
+  oauthRevocation002,
+  disclosure001,
 ]
 
 export {
@@ -138,7 +144,8 @@ export {
   sampling001,
   deprecated001,
   oauthRevocation001,
+  oauthRevocation002,
   sdkCve001,
   resource001,
-  cors001, probe001, rate001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, stream001, transport001, transport002,
+  cache001, cors001, disclosure001, probe001, rate001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, stream001, transport001, transport002,
 }

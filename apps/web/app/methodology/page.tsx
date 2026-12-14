@@ -120,6 +120,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'CACHE-001',
+    category: 'MCP',
+    primarySource: 'RFC 6749 §5.1 + MCP authorization spec',
+    confidence: 'HIGH',
+  },
+  {
     check: 'CORS-001',
     category: 'Transport / Headers',
     primarySource: 'Fetch standard CORS section + browser pre-flight semantics',
@@ -129,6 +135,12 @@ const CHECK_MATRIX: CheckRow[] = [
     check: 'DEPRECATED-001',
     category: 'MCP',
     primarySource: 'MCP spec revision history: sampling, logging, roots capabilities deprecated',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'DISCLOSURE-001',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP03 (Sensitive Information Disclosure)',
     confidence: 'HIGH',
   },
   {
@@ -202,6 +214,12 @@ const CHECK_MATRIX: CheckRow[] = [
     category: 'OAuth',
     primarySource: 'RFC 7009 + lifetime-flag inspection heuristic',
     confidence: 'MEDIUM',
+  },
+  {
+    check: 'OAUTH-REVOCATION-002',
+    category: 'OAuth',
+    primarySource: 'RFC 7009 §2.1 + §4.1 (revocation endpoint posture)',
+    confidence: 'HIGH',
   },
   {
     check: 'PKCE-001',
