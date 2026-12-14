@@ -103,4 +103,21 @@ describe('CACHE-001', () => {
     expect(isCredentialAdjacent({ oauthAuthServer: {} }).yes).toBe(false)
     expect(isCredentialAdjacent({}).yes).toBe(false)
   })
+
+  it('authRequired=true with no scheme fires (MCP OAuth-flavored fallback)', () => {
+    expect(isCredentialAdjacent({ authRequired: true }).yes).toBe(true)
+    expect(isCredentialAdjacent({ authRequired: true, responseHeaders: {} }).yes).toBe(true)
+  })
+
+  it('authRequired=true with non-Bearer scheme stays silent', () => {
+    expect(
+      isCredentialAdjacent({ authRequired: true, invalidTokenWwwAuthenticate: 'Basic realm=x' }).yes,
+    ).toBe(false)
+    expect(
+      isCredentialAdjacent({
+        authRequired: true,
+        responseHeaders: { 'www-authenticate': 'Digest realm=x' },
+      }).yes,
+    ).toBe(false)
+  })
 })

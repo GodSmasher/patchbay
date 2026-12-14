@@ -696,8 +696,15 @@ async function parseTools(res: Response, errors: string[]): Promise<RemoteProbe[
       }
       return []
     }
-    const j = (await res.json()) as { result?: { tools?: RawTool[] } }
-    return absorb(j.result?.tools)
+    const bodyText = await res.text()
+    try {
+      const j = JSON.parse(bodyText) as { result?: { tools?: RawTool[] } }
+      return absorb(j.result?.tools)
+    } catch (e) {
+      errors.push(`tools/list body: ${bodyText.slice(0, 2000)}`)
+      errors.push(`tools/list parse: ${(e as Error).message}`)
+      return []
+    }
   } catch (e) {
     errors.push(`tools/list parse: ${(e as Error).message}`)
     return []
@@ -718,8 +725,15 @@ async function parseJsonRpcResult<T>(res: Response, errors: string[], label: str
       }
       return undefined
     }
-    const j = (await res.json()) as { result?: T }
-    return j.result
+    const bodyText = await res.text()
+    try {
+      const j = JSON.parse(bodyText) as { result?: T }
+      return j.result
+    } catch (e) {
+      errors.push(`${label} body: ${bodyText.slice(0, 2000)}`)
+      errors.push(`${label} parse: ${(e as Error).message}`)
+      return undefined
+    }
   } catch (e) {
     errors.push(label + ' parse: ' + (e as Error).message)
     return undefined

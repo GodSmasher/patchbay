@@ -17,7 +17,11 @@ import type { Check, CheckOutput } from '../types'
  *   - an OAuth authorization server metadata body (oauthAuthServer is
  *     populated), or
  *   - an OAuth protected-resource metadata body (oauthProtectedResource
- *     populated).
+ *     populated), or
+ *   - the server requires authentication (authRequired=true) — the
+ *     captured responseHeaders came from an auth-gated handshake, so
+ *     the response is handling credentials even if the specific signal
+ *     (401 challenge, metadata body) was not captured.
  * If none of those apply, the response is not credentials-adjacent and
  * we stay silent. This keeps CACHE-001 orthogonal to HEADERS-001
  * (which looks at general-purpose cache posture, not token handling).
@@ -47,6 +51,7 @@ function isCredentialAdjacent(probe: {
   oauthAuthServer?: Record<string, unknown>
   oauthProtectedResource?: Record<string, unknown>
   responseHeaders?: Record<string, string>
+  authRequired?: boolean
 }): { yes: true; signal: string } | { yes: false } {
   const www = probe.responseHeaders?.['www-authenticate'] ?? probe.invalidTokenWwwAuthenticate
   if (www && /\bbearer\b/i.test(www)) {
@@ -57,6 +62,17 @@ function isCredentialAdjacent(probe: {
   }
   if (probe.oauthProtectedResource && Object.keys(probe.oauthProtectedResource).length > 0) {
     return { yes: true, signal: 'oauthProtectedResource metadata captured' }
+  }
+  // Fallback: the handshake required auth, but the probe did not capture
+  // a specific Bearer challenge or OAuth metadata body. If the server
+  // declared a NON-Bearer scheme (Basic, Digest, Negotiate, ...), it is
+  // explicitly out of OAuth scope so we stay silent. If no scheme is
+  // declared at all, MCP auth is OAuth-flavored by spec, so treat it as
+  // credential-adjacent.
+  if (probe.authRequired === true) {
+    if (!www) {
+      return { yes: true, signal: 'authRequired=true (handshake was auth-gated, no scheme declared)' }
+    }
   }
   return { yes: false }
 }

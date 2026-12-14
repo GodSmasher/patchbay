@@ -56,15 +56,58 @@ function hostOf(u: string): string | null {
   }
 }
 
+// Mini public-suffix list: the common multi-label suffixes that real
+// OAuth deployments actually use. Not every PSL entry; just enough to
+// stop last-2-labels from folding "foo.co.uk" and "bar.co.uk" into the
+// same registrable domain. Keep ordered: longest match wins.
+const MULTI_LABEL_SUFFIXES = new Set<string>([
+  'co.uk', 'org.uk', 'me.uk', 'ac.uk', 'gov.uk', 'nhs.uk', 'ltd.uk', 'plc.uk',
+  'co.jp', 'ne.jp', 'or.jp', 'ac.jp', 'go.jp', 'ad.jp', 'ed.jp', 'gr.jp', 'lg.jp',
+  'co.kr', 'or.kr', 'ne.kr', 'go.kr', 'ac.kr',
+  'com.au', 'net.au', 'org.au', 'edu.au', 'gov.au', 'id.au', 'asn.au',
+  'com.br', 'net.br', 'org.br', 'gov.br', 'edu.br',
+  'com.cn', 'net.cn', 'org.cn', 'gov.cn', 'edu.cn', 'ac.cn',
+  'com.hk', 'net.hk', 'org.hk', 'edu.hk', 'gov.hk',
+  'com.tw', 'net.tw', 'org.tw', 'edu.tw', 'gov.tw',
+  'com.sg', 'net.sg', 'org.sg', 'edu.sg', 'gov.sg',
+  'com.mx', 'com.ar', 'com.co', 'com.pe', 'com.ve',
+  'co.in', 'net.in', 'org.in', 'gov.in', 'ac.in',
+  'co.nz', 'net.nz', 'org.nz', 'govt.nz', 'ac.nz',
+  'co.za', 'org.za', 'gov.za', 'ac.za',
+  'co.il', 'org.il', 'gov.il', 'ac.il',
+  'com.tr', 'org.tr', 'gov.tr', 'edu.tr',
+  'com.ua', 'co.ua',
+  'co.id', 'ac.id', 'or.id', 'go.id',
+  'co.th', 'ac.th', 'or.th', 'go.th',
+  'co.ke', 'or.ke', 'ac.ke', 'go.ke',
+  'com.ph', 'net.ph', 'org.ph',
+  'com.my', 'net.my', 'org.my', 'edu.my', 'gov.my',
+  'com.vn', 'net.vn', 'org.vn', 'edu.vn', 'gov.vn',
+  'co.ve', 'co.ma', 'co.ao',
+  // Hosting providers whose subdomains are often one tenant each.
+  'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev',
+  'github.io', 'gitlab.io', 'onrender.com', 'fly.dev', 'railway.app',
+  'azurewebsites.net', 'cloudfunctions.net', 'appspot.com', 'run.app',
+  'amazonaws.com', 'elasticbeanstalk.com',
+])
+
+function registrableDomain(host: string): string {
+  const parts = host.split('.')
+  if (parts.length < 2) return host
+  // Try the last-3-label suffix first (e.g. for "com.br" we need the label
+  // in front of it: "foo.com.br" is the registrable domain, not "com.br").
+  if (parts.length >= 3) {
+    const twoLabel = parts.slice(-2).join('.')
+    if (MULTI_LABEL_SUFFIXES.has(twoLabel)) {
+      return parts.slice(-3).join('.')
+    }
+  }
+  return parts.slice(-2).join('.')
+}
+
 function sameRegistrableHost(a: string, b: string): boolean {
   if (a === b) return true
-  // Treat as same if one is a subdomain of the other's registrable root
-  // (approximate: strip up to the last two labels).
-  const last = (h: string): string => {
-    const parts = h.split('.')
-    return parts.slice(-2).join('.')
-  }
-  return last(a) === last(b)
+  return registrableDomain(a) === registrableDomain(b)
 }
 
 function analyseAs(as: Record<string, unknown>): Flaw[] {
@@ -157,4 +200,4 @@ export const oauthRevocation002: Check = {
   },
 }
 
-export { analyseAs, hostOf, sameRegistrableHost }
+export { analyseAs, hostOf, sameRegistrableHost, registrableDomain }

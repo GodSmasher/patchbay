@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TargetSnapshot } from '../types'
-import { oauthRevocation002, analyseAs, hostOf, sameRegistrableHost } from './oauth-revocation-002'
+import { oauthRevocation002, analyseAs, hostOf, sameRegistrableHost, registrableDomain } from './oauth-revocation-002'
 
 function snap(as: Record<string, unknown> | undefined, reachable = true): TargetSnapshot {
   return {
@@ -140,8 +140,51 @@ describe('OAUTH-REVOCATION-002', () => {
       expect(sameRegistrableHost('example.com', 'other.com')).toBe(false)
     })
 
+    it('registrableDomain respects multi-label public suffixes', () => {
+      // Without PSL, both would reduce to "co.uk" and look like the same domain.
+      expect(registrableDomain('foo.co.uk')).toBe('foo.co.uk')
+      expect(registrableDomain('bar.co.uk')).toBe('bar.co.uk')
+      expect(sameRegistrableHost('foo.co.uk', 'bar.co.uk')).toBe(false)
+      expect(sameRegistrableHost('api.foo.co.uk', 'auth.foo.co.uk')).toBe(true)
+
+      // Japan + Australia + Brazil + India
+      expect(registrableDomain('foo.co.jp')).toBe('foo.co.jp')
+      expect(sameRegistrableHost('foo.co.jp', 'bar.co.jp')).toBe(false)
+      expect(registrableDomain('shop.com.au')).toBe('shop.com.au')
+      expect(sameRegistrableHost('shop.com.au', 'other.com.au')).toBe(false)
+      expect(registrableDomain('empresa.com.br')).toBe('empresa.com.br')
+      expect(sameRegistrableHost('empresa.com.br', 'outra.com.br')).toBe(false)
+      expect(registrableDomain('company.co.in')).toBe('company.co.in')
+
+      // Hosting provider subdomains: different tenants = different registrable
+      expect(sameRegistrableHost('tenant-a.vercel.app', 'tenant-b.vercel.app')).toBe(false)
+      expect(sameRegistrableHost('foo.herokuapp.com', 'bar.herokuapp.com')).toBe(false)
+
+      // Plain .com still works
+      expect(registrableDomain('a.example.com')).toBe('example.com')
+      expect(sameRegistrableHost('a.example.com', 'b.example.com')).toBe(true)
+    })
+
     it('analyseAs returns [] for no revocation_endpoint', () => {
       expect(analyseAs({ issuer: 'https://x' })).toEqual([])
+    })
+
+    it('analyseAs does NOT flag cross-host on same registrable co.uk', () => {
+      // auth.foo.co.uk + api.foo.co.uk: same registrable domain foo.co.uk
+      const flaws = analyseAs({
+        issuer: 'https://api.foo.co.uk',
+        revocation_endpoint: 'https://auth.foo.co.uk/revoke',
+      })
+      expect(flaws.filter((f) => f.kind === 'cross-host-no-auth-methods')).toEqual([])
+    })
+
+    it('analyseAs flags cross-host on different .co.uk registrables', () => {
+      // foo.co.uk and bar.co.uk are DIFFERENT companies
+      const flaws = analyseAs({
+        issuer: 'https://api.foo.co.uk',
+        revocation_endpoint: 'https://auth.bar.co.uk/revoke',
+      })
+      expect(flaws.some((f) => f.kind === 'cross-host-no-auth-methods')).toBe(true)
     })
   })
 })
