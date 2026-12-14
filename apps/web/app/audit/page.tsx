@@ -2,11 +2,11 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
-import { ALL_CHECKS } from '@patchbay-nebius/audit-core'
+import { CHECK_METADATA } from '@patchbay-nebius/audit-core/metadata'
 import { GlowShape, SEV_CLASS, gradeClass } from '@/components/glow'
 import { POSTS } from '../blog/_data'
 
-const CHECK_COUNT = ALL_CHECKS.length
+const CHECK_COUNT = Object.keys(CHECK_METADATA).length
 
 const RECENT_POSTS = POSTS
   .filter((p) => !p.draft)
