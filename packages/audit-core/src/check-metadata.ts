@@ -384,7 +384,7 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
   'SRC-SHELL-001': {
     verification: 'potential-fp',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Open the file at the line reported. Confirm that (1) the file registers an MCP tool, resource or prompt handler (e.g. `server.tool(`, `@mcp.tool`, `setRequestHandler(CallToolRequestSchema`), (2) the shell sink\'s first argument is dynamic (a template literal, f-string, concatenation or variable), and (3) the interpolated identifier is reachable from a `tools/call` params field. A hit in a build / release / install script is reported at low and is not a tool-handler bug.',
+    reproductionSteps: 'Open the file at the line reported. Confirm that (1) the file registers an MCP tool, resource or prompt handler (e.g. `server.tool(`, `@mcp.tool`, `setRequestHandler(CallToolRequestSchema`), (2) the shell sink\'s first argument is dynamic (a template literal, f-string, concatenation or variable), and (3) the interpolated identifier is reachable from a `tools/call` params field. A hit in build, setup or command-line code (scripts/, cli/, wizard/, setup/, codemod/, evals/, install and release scripts) is reported at low and is not a tool-handler bug.',
     remediation: 'Switch to an argv-list API: `child_process.spawn` / `execFile` with the binary first and arguments as discrete array elements (Node), or `subprocess.run([...], shell=False)` / `asyncio.create_subprocess_exec(*argv)` (Python). If a shell is unavoidable (pipes, redirects), wrap every dynamic value with `shell-quote` (Node) or `shlex.quote` (Python) and validate against a strict allow-list first.',
   },
   'SRC-DEP-001': {

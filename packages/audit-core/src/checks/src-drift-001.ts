@@ -67,6 +67,9 @@ export const srcDrift001: Check = {
     }
 
     for (const miss of d.manifestLockfileMissing ?? []) {
+      // Example, sample, template and CI folders are not what gets deployed;
+      // nobody expects a lockfile there (3 of 3 hits in the 17-repo run).
+      if (NOT_SHIPPED_RE.test(miss.manifestPath)) continue
       out.push({
         id: 'SRC-DRIFT-001',
         severity: 'low' as const,
@@ -87,6 +90,10 @@ export const srcDrift001: Check = {
     return out
   },
 }
+
+/** A manifest in one of these folders, at any depth, is illustration or tooling, not the server. */
+export const NOT_SHIPPED_RE =
+  /(?:^|[\\/])(?:examples?|samples?|demos?|templates?|fixtures?|docs?|tests?|__tests__|e2e|benchmarks?|\.github|\.devcontainer)[\\/]/i
 
 function redactEmail(e: string): string {
   const at = e.indexOf('@')

@@ -5,6 +5,7 @@ import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
 import { probeGitHistory, type GitHistoryProbeOptions } from './git-history'
 import { probeGitDrift, type GitDriftProbeOptions } from './git-drift'
+import { looksLikeSecretEnvName } from '../lib/secret-env-name'
 
 // Tightened secret detectors (unchanged from v0.14).
 // Real OpenAI keys are `sk-<48 chars of base62>` or `sk-proj-<base62>`;
@@ -304,7 +305,7 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
 
   walk(rootAbs, 0)
   probe.envVarsUsed = [...envSet].sort()
-  probe.secretEnvVarsUsed = probe.envVarsUsed.filter((v) => /KEY|TOKEN|SECRET|PASSWORD|PASS\b/.test(v))
+  probe.secretEnvVarsUsed = probe.envVarsUsed.filter(looksLikeSecretEnvName)
   if (shellHits.length > 0) probe.shellExecCallSites = shellHits
   if (truncated) probe.truncated = true
   if (skippedLarge > 0) probe.skippedLargeCount = skippedLarge

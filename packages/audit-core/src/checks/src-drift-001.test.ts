@@ -94,4 +94,13 @@ describe('SRC-DRIFT-001', () => {
     const out = srcDrift001.run(dirSnapshot(hits))
     expect(out[0]!.evidence).not.toContain(' by ')
   })
+
+  it('does not ask for a lockfile in example, sample, template or CI folders', () => {
+    const miss = (manifestPath: string) => ({ ecosystem: 'python' as const, manifestPath })
+    const paths = ['samples/mcp-integration-with-kb/pyproject.toml', 'examples/clients/simple-auth-client/pyproject.toml', '.github/agentic/pyproject.toml', 'packages/server/examples/basic/package.json', 'docs/requirements.txt']
+    expect(srcDrift001.run(dirSnapshot(undefined, paths.map(miss) as never))).toEqual([])
+    // The server itself still gets the finding, also in a workspace package.
+    const real = srcDrift001.run(dirSnapshot(undefined, [miss('pyproject.toml'), miss('packages/server/pyproject.toml'), miss('src/sampler/pyproject.toml')] as never))
+    expect(real.map((f) => f.severity)).toEqual(['low', 'low', 'low'])
+  })
 })

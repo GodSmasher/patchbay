@@ -841,8 +841,8 @@ Tracks CWE-78 Improper Neutralization of Special Elements used in an OS Command;
     oneLiner: 'An MCP SDK dependency (or SDK-adjacent library) is pinned to or resolves to a version range intersecting a published CVE.',
     whatItMeans: `Fires only on directory targets. Patchbay parses npm and PyPI manifests plus lockfiles, then matches each MCP SDK dependency against the embedded CVE catalogue (NVD CVE-2026-52869 MCP Python SDK session-binding gap, CVE-2026-25536 MCP TypeScript SDK, and further entries synced from the mcp-cve-project index). Severity:
 
-  high    lockfile resolves to a vulnerable version, OR the declared pin admits only vulnerable versions.
-  medium  declared range admits vulnerable versions but no lockfile is present (install outcome depends on registry state).
+  high    lockfile resolves to a vulnerable version, OR there is no lockfile and the declared spec admits no fixed version (exact pin, upper bound below the fix).
+  low     no lockfile, and the declared range admits vulnerable and fixed versions: a fresh install resolves to the fixed one. Raise the lower bound and commit a lockfile.
   info    non-registry specs (workspace:, catalog:, file:, git+, latest, *) aggregated into one finding per repo.
 
 The matcher uses semver.intersects for npm (handles ||, hyphen ranges, >= loops) and PEP 440 for Python (handles ~=, ===, pre-releases). Stdio-only servers downgrade one level — both anchor CVEs are streamable-HTTP session bugs that stdio transport does not reach.`,

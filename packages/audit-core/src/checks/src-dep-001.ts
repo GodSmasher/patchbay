@@ -31,8 +31,9 @@ export const METADATA = {
  * Severity follows the CVE and the evidence:
  *   high     lockfile-resolved to a vulnerable version, OR declared pin
  *            that admits only vulnerable versions
- *   medium   declared range admits vulnerable versions but no lockfile
- *            to confirm, OR streamable-HTTP-only CVE on stdio-only server
+ *   medium   streamable-HTTP-only CVE on stdio-only server
+ *   low      no lockfile, and the declared range admits vulnerable AND
+ *            fixed versions: a fresh install gets the fixed one
  *   info     spec not evaluable (catalog, workspace, git URL, latest)
  *            — one finding per repo listing the manifests, not N highs
  */
@@ -170,7 +171,7 @@ const VULNERABLE_RULES: Rule[] = [
     detail: 'In 1.10.0 through 1.25.3 a single McpServer instance wrapping one StreamableHTTPServerTransport that is reused across clients can route responses meant for one client to another.',
     fix: 'Upgrade `@modelcontextprotocol/sdk` to >= 1.26.0 and verify you instantiate a fresh transport per client session.',
     applies: (m, dep) => m.kind === 'npm' && dep.name === '@modelcontextprotocol/sdk',
-    evaluate: (m, dep) => evalNpm(m, dep, '>=1.10.0 <=1.25.3'),
+    evaluate: (m, dep) => evalNpm(m, dep, '>=1.10.0 <=1.25.3', '>1.25.3'),
   },
   {
     cveId: 'CVE-2026-52869',
@@ -189,6 +190,8 @@ function evalNpm(
   m: DependencyManifest,
   dep: DependencyManifest['deps'][number],
   vulnRange: string,
+  /** Every version above the vulnerable range, i.e. the fixed ones. */
+  fixedRange: string,
 ): EvalResult | 'not-vulnerable' | 'unparseable' {
   // Non-registry (workspace:, catalog:, file:, link:, git+, tarball,
   // latest, *) — if no lockfile can resolve it, we cannot evaluate.
@@ -212,7 +215,11 @@ function evalNpm(
   if (!semver.validRange(spec, { includePrerelease: true })) return 'unparseable'
   try {
     if (semver.intersects(spec, vulnRange, { includePrerelease: true })) {
-      return { severity: 'medium' } // no lockfile → range could resolve high or safe
+      // No lockfile, so ask what a fresh install would get: the newest
+      // version the spec allows. If the spec allows a fixed version, that
+      // is the one installed: low, as a nudge to raise the floor. If it
+      // allows none (an exact pin, `<1.25.0`), every install is vulnerable.
+      return { severity: semver.intersects(spec, fixedRange, { includePrerelease: true }) ? 'low' : 'high' }
     }
   } catch {
     return 'unparseable'
@@ -242,7 +249,11 @@ function evalPy(
   }
   const spec = dep.versionSpec.trim()
   const result = pep440AdmitsRange(spec, vulnLow, vulnHighExcl)
-  if (result === 'yes') return { severity: 'medium' }
+  if (result === 'yes') {
+    // Same rule as npm: only-vulnerable → high, also-admits-fixed → low.
+    const fixed = pep440AdmitsRange(spec, vulnHighExcl, '999999')
+    return { severity: fixed === 'no' ? 'high' : fixed === 'yes' ? 'low' : 'medium' }
+  }
   if (result === 'no') return 'not-vulnerable'
   return 'unparseable'
 }

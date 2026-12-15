@@ -47,15 +47,26 @@ const JS_HANDLER_RE =
 const PY_HANDLER_RE =
   /@\s*[A-Za-z_][\w.]*\.(?:tool|resource|prompt|call_tool|list_tools)\s*\(|\.(?:add_tool|register_tool|setRequestHandler)\s*\(/
 
-// Build / release / install paths. A hit here downgrades critical to low
-// with verification: 'build-script' — but ONLY when the file does not
-// register a handler. Fable review GATE-SHELL-01: `tools/` and `bin/`
-// are canonical handler locations in MCP servers (e.g.
-// `src/tools/foo.ts`), so they are NOT build paths. The rule is now
-// anchored at the repo root and restricted to directories that never
-// contain MCP handler code (scripts/, .github/workflows/, .husky/).
-const BUILD_PATH_RE =
-  /^(?:scripts?|\.github|\.husky)(?:[\\/]|$)|^(postinstall|preinstall|release|bump|publish|install)\.(?:[mc]?js|ts|py)$|^setup\.py$/i
+// Build / release / install / command-line paths. A hit here downgrades
+// the site to low — but ONLY when the file does not register a handler
+// (areaFor checks that first). Fable review GATE-SHELL-01: `tools/` and
+// `bin/` are canonical handler locations in MCP servers (e.g.
+// `src/tools/foo.ts`), so they are NOT listed here.
+//
+// Widened after a run over 17 public MCP repositories (2026-12-15): 14 of
+// 15 medium findings sat in code a tool call cannot reach — installers,
+// setup wizards, CLI sub-commands, codemods, eval harnesses and `scripts/`
+// folders of workspace packages. Three shapes:
+//   1. a tooling directory at any depth: scripts/, cli/, wizard/, setup/,
+//      codemod(s)/, evals/, benchmarks/, installer/
+//   2. CI folders at the repo root: .github/, .husky/
+//   3. a file named for what it does, at any depth: setup-foo.js,
+//      uninstall-server.js, track-installation.js, postinstall.mjs, setup.py
+// A word must stand alone as a path segment or start a file name followed
+// by a separator, so `src/setup-wizard-tool.ts` matches (3) but
+// `src/installer_api/handlers.ts` and `src/builder.ts` do not.
+export const BUILD_PATH_RE =
+  /(?:^|[\\/])(?:scripts?|cli|wizard|setup|codemods?|evals?|benchmarks?|installer)[\\/]|^(?:\.github|\.husky)(?:[\\/]|$)|(?:^|[\\/])(?:postinstall|preinstall|uninstall|install|setup|release|bump|publish|track)(?:[-_.][\w.-]*)?\.(?:[mc]?js|ts|py)$/i
 
 // Sanitiser call fragments. If the first-arg span contains one of these
 // *wrapping* the dynamic part, the check downgrades the site to low/info.

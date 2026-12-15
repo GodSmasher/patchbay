@@ -35,14 +35,22 @@ describe('srcDep001 — DEP-001', () => {
       expect(out).toEqual([])
     })
 
-    it('medium (not high) when range admits vuln but no lockfile', () => {
+    it('low when there is no lockfile and the range also admits a fixed version (^1.20.0)', () => {
+      // A fresh install resolves ^1.20.0 to the newest 1.x, which is fixed.
       const out = srcDep001.run(depSnap([{
         path: 'package.json',
         kind: 'npm',
         deps: [{ name: '@modelcontextprotocol/sdk', versionSpec: '^1.20.0' }],
       }]))
       expect(out).toHaveLength(1)
-      expect(out[0]!.severity).toBe('medium')
+      expect(out[0]!.severity).toBe('low')
+    })
+
+    it('high when there is no lockfile and the spec admits only vulnerable versions', () => {
+      for (const versionSpec of ['1.24.3', '<1.25.0', '>=1.12.0 <=1.25.3', '~1.24.0']) {
+        const out = srcDep001.run(depSnap([{ path: 'package.json', kind: 'npm', deps: [{ name: '@modelcontextprotocol/sdk', versionSpec }] }]))
+        expect(out[0]?.severity, versionSpec).toBe('high')
+      }
     })
 
     it('nothing for spec that admits only safe versions: ^1.26', () => {
@@ -163,6 +171,15 @@ describe('srcDep001 — DEP-001', () => {
         path: 'pyproject.toml', kind: 'python-toml',
         deps: [{ name: 'mcp', versionSpec: '<2.0.0,>=1.27.2' }],
       }]))).toEqual([])
+    })
+
+    it('without a lockfile: open lower bound is low, a vulnerable pin is high', () => {
+      const run = (versionSpec: string) =>
+        srcDep001.run(depSnap([{ path: 'requirements.txt', kind: 'python-req', deps: [{ name: 'mcp', versionSpec }] }]))[0]?.severity
+      expect(run('>=1.0.0')).toBe('low')
+      expect(run('>=1.20,<2')).toBe('low')
+      expect(run('==1.26.0')).toBe('high')
+      expect(run('<1.27')).toBe('high')
     })
 
     it('respects extras: mcp[cli]==1.26.0 still evaluated', () => {

@@ -81,7 +81,7 @@ export const srcShell001: Check = {
           : anchor.hasHandlerContextInFile
             ? "In a file that registers MCP handlers, the call-site"
             : anchor.area === 'build'
-              ? 'In a build / release / install script, the call-site'
+              ? 'In build, setup or command-line code (not a tool handler), the call-site'
               : 'The call-site'
       const sanitizerNote = top.hasSanitizer
         ? ' A sanitiser (e.g. `shlex.quote` / `shell-quote`) was detected; sanitiser bypasses still exist, so the finding is retained at reduced severity.'
@@ -133,7 +133,8 @@ function classifyOne(s: ShellExecCallSite): Verdict | null {
   if (s.area === 'test') {
     return { severity: 'info', confidence: 'low', hasSanitizer: !!s.hasSanitizer }
   }
-  // Build / release scripts: real but low priority; owner owns the repo.
+  // Build, release, setup and command-line code: real but low priority.
+  // It runs on the maintainer's or installer's machine with their own input.
   if (s.area === 'build') {
     return { severity: 'low', confidence: 'medium', hasSanitizer: !!s.hasSanitizer }
   }
