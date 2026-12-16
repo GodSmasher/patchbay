@@ -556,4 +556,38 @@ describe('probeDirectory', () => {
       expect(snap.directory!.secretHits).toEqual([])
     })
   })
+
+  // Synthetic masking cases in a benchmark dataset were reported as four
+  // critical leaks. The file name carried no fixture word.
+  describe('secret-shaped values in benchmark data', () => {
+    const ghp = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'
+
+    it('marks a hit in a data file under benchmarks/ as test data', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'benchmarks', 'quality'), { recursive: true })
+      writeFileSync(join(root, 'benchmarks', 'quality', 'dataset_100_bilingual.json'), JSON.stringify({ raw_secret: ghp }, null, 2))
+      const hits = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false }).directory!.secretHits
+      expect(hits).toHaveLength(1)
+      expect(hits[0]!.testData).toBe(true)
+    })
+
+    it('keeps full severity for a config or source file under benchmarks/', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'benchmarks'), { recursive: true })
+      writeFileSync(join(root, 'benchmarks', 'run.py'), `TOKEN = "${ghp}"\n`)
+      writeFileSync(join(root, 'benchmarks', 'settings.yaml'), `token: ${ghp}\n`)
+      const hits = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false }).directory!.secretHits
+      expect(hits.length).toBe(2)
+      expect(hits.every((h) => !h.testData)).toBe(true)
+    })
+
+    it('keeps full severity for a data file outside a root benchmark directory', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'src', 'benchmarks'), { recursive: true })
+      writeFileSync(join(root, 'src', 'benchmarks', 'data.json'), JSON.stringify({ token: ghp }))
+      const hits = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false }).directory!.secretHits
+      expect(hits).toHaveLength(1)
+      expect(hits[0]!.testData).toBeUndefined()
+    })
+  })
 })

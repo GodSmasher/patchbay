@@ -20,7 +20,15 @@ export const secret001: Check = {
   run: (snapshot): CheckOutput[] => {
     const d = snapshot.directory
     if (!d || d.secretHits.length === 0) return []
-    return d.secretHits.map((hit) => ({
+    return d.secretHits.map((hit) => hit.testData ? ({
+      id: 'SECRET-001',
+      severity: 'low' as const,
+      confidence: 'medium' as const,
+      title: `Secret-shaped value in benchmark data ${hit.path}:${hit.line}`,
+      evidence: `Pattern "${hit.pattern}" matched: ${redact(hit.match)}. The file is a data file in a benchmark or corpus directory, where such values are usually synthetic test cases.`,
+      fix: 'If the value is synthetic, no action is needed; a clearly fake value (for example one containing "EXAMPLE" or "TEST") stops this note. If it is a real credential, rotate it and remove it from the file and from git history.',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/secret-001',
+    }) : ({
       id: 'SECRET-001',
       severity: 'critical' as const,
       confidence: 'high' as const,

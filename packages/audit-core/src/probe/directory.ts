@@ -111,6 +111,21 @@ const CORPUS_PATH_PATTERNS: RegExp[] = [
 ]
 const CORPUS_FIXTURE_FILENAME_RE = /(?:^|[\\\/_.-])(?:positive|negative|corpus|corpora|golden|fixture|sample|snapshot|baseline)(?:[^\\\/]*)$/i
 
+/**
+ * Data files in a repo-root benchmark / corpus directory whose name does
+ * not carry a fixture word (`benchmarks/quality/dataset_100.json`). These
+ * are usually synthetic test cases, but the name does not prove it, so a
+ * hit is still reported, as a low "check this" note instead of a critical
+ * leak. Only data formats qualify: a `.env`, config or source file under
+ * `benchmarks/` keeps full severity.
+ */
+const BENCH_DATA_EXT_RE = /\.(?:json|jsonl|ndjson|csv|tsv)$/i
+
+function isBenchDataPath(rel: string): boolean {
+  if (!CORPUS_PATH_PATTERNS.some((re) => re.test(rel))) return false
+  return BENCH_DATA_EXT_RE.test(rel)
+}
+
 function isCorpusPath(rel: string): boolean {
   if (!CORPUS_PATH_PATTERNS.some((re) => re.test(rel))) return false
   return CORPUS_FIXTURE_FILENAME_RE.test(rel)
@@ -271,7 +286,7 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
           const line = text.slice(0, m.index).split('\n').length
           const lineText = text.split('\n')[line - 1] ?? ''
           if (EXAMPLE_PATTERNS.some((p) => p.test(lineText))) continue
-          probe.secretHits.push({ path: rel, line, pattern: pname, match: m[0] })
+          probe.secretHits.push({ path: rel, line, pattern: pname, match: m[0], ...(isBenchDataPath(rel) ? { testData: true } : {}) })
           if (probe.secretHits.length > 100) break
         }
       }

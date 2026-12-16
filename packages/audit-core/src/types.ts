@@ -352,7 +352,12 @@ export interface ToolDescriptor {
    */
   callProbe?: {
     attempted: boolean
-    outcome: 'ok' | 'skipped' | 'error'
+    /**
+     * `ok` the tool returned a result; `tool-error` the call was answered
+     * but the tool reported an error (`isError: true`); `error` the call
+     * failed at the HTTP or JSON-RPC layer; `skipped` not attempted.
+     */
+    outcome: 'ok' | 'tool-error' | 'skipped' | 'error'
     reason?: string
     content?: Array<{ type?: string; text?: string }>
     isError?: boolean
@@ -437,7 +442,7 @@ export interface ManifestDelta {
 export interface DirectoryProbe {
   root: string
   files: Array<{ path: string; snippet?: string }>
-  secretHits: Array<{ path: string; line: number; pattern: string; match: string }>
+  secretHits: Array<{ path: string; line: number; pattern: string; match: string; testData?: boolean }>
   /**
    * Secrets present in the repository's git history but no longer in
    * the current working tree. A commit that added an OpenAI key and

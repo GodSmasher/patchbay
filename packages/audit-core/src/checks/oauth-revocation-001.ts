@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { optionalOAuthNote } from '../lib/anonymous-calls'
 import { authLikelyEnforcedElsewhere } from './prm-posture'
 
 /**
@@ -56,7 +57,7 @@ export const oauthRevocation001: Check = {
       && !authLikelyEnforcedElsewhere(snapshot.remote)
     const severity = authOptional ? 'low' : 'medium'
     const noteSuffix = authOptional
-      ? ' OAuth is advertised but not enforced (anonymous tool calls succeed); no refresh token is in circulation today.'
+      ? ' ' + optionalOAuthNote(snapshot.remote!) + ' Whether refresh tokens are in circulation depends on that.'
       : ''
 
     return [{

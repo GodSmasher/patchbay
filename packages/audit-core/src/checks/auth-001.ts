@@ -1,6 +1,7 @@
 import type { Check, CheckOutput } from '../types'
 import { allToolsReadOnlyAnnotated, hasHeavyWriteTools, hasWriteTools, isReadOnlyCatalog } from './tool-shapes'
 import { prmDeclaresNoOAuth } from './prm-posture'
+import { advertisesOAuth, anonymousCallEvidence } from '../lib/anonymous-calls'
 
 /**
  * Methodology metadata — read by scripts/generate-methodology-matrix.mjs
@@ -132,6 +133,23 @@ export const auth001: Check = {
       ]
     }
 
+    // tools/list answering without credentials does not show that tools can
+    // be CALLED without credentials. Use what the probe observed.
+    const callEvidence = anonymousCallEvidence(r)
+    if (callEvidence === 'refused') {
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'info',
+          confidence: 'high',
+          title: 'Tool list is public, tool calls require credentials',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}, and tool calls without credentials were refused. The catalog is open for discovery; invoking a tool needs authentication.`,
+          fix: 'No action needed. If the tool names or descriptions are themselves sensitive, require a token on tools/list as well.',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
+        },
+      ]
+    }
+
     const writes = hasWriteTools(r.tools)
     if (!writes) {
       return [
@@ -156,6 +174,30 @@ export const auth001: Check = {
     // with the tool list surfaced so the reader can judge.
     const heavy = hasHeavyWriteTools(r.tools)
     const writeTools = r.tools.filter((t) => hasWriteTools([t])).map((t) => t.name).slice(0, 5)
+
+    // The server publishes OAuth metadata and the scan did not see a tool
+    // call succeed without credentials. A public catalog with token-gated
+    // calls is a common, legitimate layout, so "no authentication required"
+    // is not established. Report it as an open question, not as critical.
+    if (advertisesOAuth(r) && callEvidence !== 'succeeded') {
+      const tested = callEvidence === 'inconclusive'
+        ? 'Tool calls without credentials were attempted but failed for a reason unrelated to authentication, so they do not show whether a token is enforced.'
+        : 'No tool was called, so enforcement on tools/call was not tested.'
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'medium',
+          confidence: 'medium',
+          title: 'Tool list is public, enforcement on tool calls not verified',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}, including write tool(s): ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}. The server advertises OAuth. ${tested}`,
+          fix: 'Confirm that tools/call rejects requests without a valid token (HTTP 401 with WWW-Authenticate). If it does, this is a public catalog by design and needs no change; requiring the token on tools/list too removes the ambiguity. If calls go through without a token, treat this as critical. Run with --probe-tool-calls on a server you own to test read-only calls.',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
+        },
+      ]
+    }
+    const verified = callEvidence === 'succeeded'
+      ? ' A tool call without credentials returned a result.'
+      : ''
     if (!heavy) {
       return [
         {
@@ -163,7 +205,7 @@ export const auth001: Check = {
           severity: 'high',
           confidence: 'medium',
           title: 'No authentication required (scaffolding/ambiguous-mutation tools)',
-          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Only scaffolding-shaped mutations detected (start_/run_/execute_/init_/…): ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}. Scanner cannot prove these alter third-party state without issuing a destructive call.`,
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Only scaffolding-shaped mutations detected (start_/run_/execute_/init_/…): ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}. Scanner cannot prove these alter third-party state without issuing a destructive call.${verified}`,
           fix: 'If these tools genuinely mutate state (local disk, remote service, user data), require OAuth 2.1 bearer tokens. If they are read-only / client-local dev helpers, document the no-auth posture via /.well-known/ai-catalog.json.',
           docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
           autofixTemplate: 'oauth21',
@@ -177,7 +219,7 @@ export const auth001: Check = {
         severity: 'critical',
         confidence: 'high',
         title: 'No authentication required (server has write tools)',
-        evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Heavy-write tool(s) detected: ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}.`,
+        evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Heavy-write tool(s) detected: ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}.${verified}`,
         fix: 'Require OAuth 2.1 bearer tokens. Serve /.well-known/oauth-protected-resource and reject unauthenticated requests on initialize and tools/* endpoints.',
         docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         autofixTemplate: 'oauth21',

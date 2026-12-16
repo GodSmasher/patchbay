@@ -41,7 +41,7 @@ export const poisoning003: Check = {
   title: 'Tool call result contains prompt-injection patterns',
   run: (snapshot): CheckOutput[] => {
     const tools = snapshot.remote?.tools ?? []
-    const calls = tools.filter((t) => t.callProbe?.outcome === 'ok')
+    const calls = tools.filter((t) => t.callProbe?.outcome === 'ok' || t.callProbe?.outcome === 'tool-error')
     if (calls.length === 0) return []
 
     const hiddenHits: Array<{ tool: string; where: string; marker: string }> = []

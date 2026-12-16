@@ -375,7 +375,7 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
           const result = await parseJsonRpcResult<{ content?: Array<{ type?: string; text?: string }>; isError?: boolean }>(callRes, errors, 'tools/call ' + t.name)
           t.callProbe = {
             attempted: true,
-            outcome: 'ok',
+            outcome: result?.isError ? 'tool-error' : 'ok',
             content: result?.content ?? [],
             isError: result?.isError,
           }

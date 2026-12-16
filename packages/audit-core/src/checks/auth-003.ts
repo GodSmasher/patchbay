@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { optionalOAuthNote } from '../lib/anonymous-calls'
 import { authLikelyEnforcedElsewhere, prmDeclaresNoOAuth } from './prm-posture'
 
 /**
@@ -47,7 +48,7 @@ export const auth003: Check = {
     const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
     const severity = authOptional ? 'medium' : 'high'
     const noteSuffix = authOptional
-      ? ' OAuth is advertised but not enforced (anonymous tool calls succeed) — spec-compliant clients would be blocked the moment auth is turned on.'
+      ? ' ' + optionalOAuthNote(r) + ' Spec-compliant clients would be blocked once every request needs a token.'
       : ''
     return [
       {

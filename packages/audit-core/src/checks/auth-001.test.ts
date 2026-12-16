@@ -259,4 +259,72 @@ describe('AUTH-001', () => {
       expect(r[0]!.severity).not.toBe('info')
     })
   })
+
+  // A server that advertises OAuth and publishes its catalog: the scan has
+  // listed tools, it has not called one. Found on a memory server whose
+  // tool calls sit behind sign-in while tools/list is open.
+  describe('OAuth advertised, tools/list public', () => {
+    const oauth = { oauthAuthServer: { issuer: 'https://x' } }
+    const tools = [
+      { name: 'memory_recent', annotations: { readOnlyHint: true } },
+      { name: 'memory_write' },
+      { name: 'request_payout' },
+    ]
+
+    it('is medium and says calls were not tested when no tool was called', () => {
+      const r = auth001.run(snap({ url: 'https://x', ...oauth, tools }))
+      expect(r).toHaveLength(1)
+      expect(r[0]!.severity).toBe('medium')
+      expect(r[0]!.title).toMatch(/not verified/i)
+      expect(r[0]!.evidence).toMatch(/No tool was called/)
+      expect(r[0]!.evidence).not.toMatch(/calls succeed/i)
+    })
+
+    it('stays medium when the call failed for a reason unrelated to authentication', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'tool-error' as const, isError: true, content: [{ type: 'text', text: 'region_unavailable: services are unavailable in your country.' }] } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', ...oauth, tools: probed }))
+      expect(r[0]!.severity).toBe('medium')
+      expect(r[0]!.evidence).toMatch(/unrelated to authentication/)
+    })
+
+    it('is info when calls without credentials were refused', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'error' as const, reason: 'HTTP 401' } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', ...oauth, tools: probed }))
+      expect(r[0]!.severity).toBe('info')
+      expect(r[0]!.title).toMatch(/calls require credentials/i)
+    })
+
+    it('is info when the tool itself answers with an authentication error', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'tool-error' as const, isError: true, content: [{ type: 'text', text: 'Unauthorized: sign in required' }] } }
+        : t)
+      expect(auth001.run(snap({ url: 'https://x', ...oauth, tools: probed }))[0]!.severity).toBe('info')
+    })
+
+    it('is critical, and says so, when a call without credentials returned a result', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'ok' as const, content: [{ type: 'text', text: '[]' }] } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', ...oauth, tools: probed }))
+      expect(r[0]!.severity).toBe('critical')
+      expect(r[0]!.evidence).toMatch(/A tool call without credentials returned a result/)
+    })
+
+    it('does not count a call made with the user\'s own credentials as anonymous', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'ok' as const, content: [] } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', ...oauth, userAuthHeaderUsed: true, tools: probed }))
+      expect(r[0]!.severity).toBe('medium')
+    })
+  })
+
+  it('keeps critical for write tools when no OAuth is advertised at all', () => {
+    const r = auth001.run(snap({ url: 'https://x', tools: [{ name: 'delete_user' }, { name: 'send_payment' }] }))
+    expect(r[0]!.severity).toBe('critical')
+  })
 })
