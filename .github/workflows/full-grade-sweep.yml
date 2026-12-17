@@ -1,7 +1,9 @@
 name: full-grade-sweep
 
 # Grades every URL in bench/urls-live-mcp.txt using audit-core ALL_CHECKS.
-# Splits ~19.7k URLs into 20 parallel shards, each job takes ~15-20 min.
+# Splits ~19.7k URLs into 20 parallel shards. A shard stops taking new URLs
+# after 100 minutes and writes what it has, so a slow run still produces
+# results instead of being killed by the job timeout.
 # Produces one aggregate JSON (grade distribution, top-F worst) + one
 # per-URL CSV. Intended for manual, less-frequent runs (cost control).
 
@@ -19,7 +21,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +41,10 @@ jobs:
           node --experimental-strip-types scripts/audit-sweep.ts \
             --file=${{ inputs.urls_file }} \
             --out=/tmp/shard-out/grade-shard-${{ matrix.shard }}.json \
-            --shard=${{ matrix.shard }} --shards=20
+            --shard=${{ matrix.shard }} --shards=20 \
+            --concurrency=16 --deadline-min=100
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: grade-shard-${{ matrix.shard }}
           path: /tmp/shard-out/grade-shard-${{ matrix.shard }}.json
