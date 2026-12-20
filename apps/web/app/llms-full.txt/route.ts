@@ -12,6 +12,9 @@ import { DOCS } from '../docs/_data'
 import { POSTS } from '../blog/_data'
 import { ALL_CHECKS } from '@patchbay-nebius/audit-core'
 import owaspMapping from '../../../../bench/check-owasp-mapping.json'
+import gradeStats from '../../public/dashboard/grade-stats.json'
+
+const n = (value: number) => value.toLocaleString('en-US')
 
 export const dynamic = 'force-static'
 export const revalidate = 3600
@@ -36,10 +39,10 @@ npx -y @patchbay-nebius/agent audit https://your-server.example.com/mcp
 
 ### Live cohort snapshot (crawled weekly)
 
-- 19,705 public MCP servers crawled from the official registry
-- 19,533 graded (reachable)
-- 3,032 servers expose heavy-write tools without OAuth
-- 1,803 carry grade D or F
+- ${n(gradeStats.cohortSize)} public MCP servers crawled from the official registry
+- ${n(gradeStats.graded)} graded (reachable)
+- ${n(gradeStats.authGap.heavyWriteNoAuth)} servers expose heavy-write tools without OAuth
+- ${n(gradeStats.dOrF)} carry grade D or F
 
 ### How a scan runs
 

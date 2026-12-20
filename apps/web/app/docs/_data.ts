@@ -1,3 +1,5 @@
+import gradeStats from '../../public/dashboard/grade-stats.json'
+
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
 
 export interface DocEntry {
@@ -28,7 +30,7 @@ export const DOCS: DocEntry[] = [
               · auto-detected read-only catalog (every tool name is read-shaped: get/list/search/fetch/read/query/show/describe/view/lookup/find/inspect/explain, no write tokens)
               · host matches a platform-IAM pattern where the auth layer is transport-level, not MCP bearer (*.googleapis.com, *.amazonaws.com, *.azure.com); tools/list is public discovery, tools/call enforces IAM out of band
 
-An AUTH-001 hit in the checkCounts on /audit therefore does NOT mean "auth gap" — it means "the check evaluated this server and emitted a finding", and the vast majority of fires on an open-source MCP registry land in the info tier. The actual auth-gap number is the sum of critical + high fires. On the 2026-12-12 full-registry sweep, that was 3,412 of 19,533 reachable servers (17.5 %), not 17,889 (91.6 %).`,
+An AUTH-001 hit in the checkCounts on /audit therefore does NOT mean "auth gap" — it means "the check evaluated this server and emitted a finding", and the vast majority of fires on an open-source MCP registry land in the info tier. The actual auth-gap number is the sum of critical + high fires. On the ${gradeStats.capturedAt.slice(0, 10)} full-registry sweep, that was ${gradeStats.authGap.total.toLocaleString('en-US')} of ${gradeStats.reachable.toLocaleString('en-US')} reachable servers (${((gradeStats.authGap.total / gradeStats.reachable) * 100).toFixed(1)} %).`,
     howToFix: `For a critical or high finding: require OAuth 2.1 bearer tokens on initialize and tools/*. Serve /.well-known/oauth-protected-resource pointing to an authorization server and reject unauthenticated calls with 401. For an info finding: no action needed if the posture is in fact public read-only. If any tool mutates state, declare the posture via /.well-known/ai-catalog.json (if the server is intentionally public) or rename the tool to carry a write verb so the check re-classifies to high or critical.`,
     spec: 'MCP authorization spec (2025-06-18)',
     specUrl: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization',

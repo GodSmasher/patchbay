@@ -1,5 +1,8 @@
 import Link from 'next/link'
 import { DOCS } from '@/app/docs/_data'
+import gradeStats from '../public/dashboard/grade-stats.json'
+
+const n = (value: number) => value.toLocaleString('en-US')
 
 /**
  * Static content below the /scan form. The form itself is a client component
@@ -114,19 +117,19 @@ export function ScanInfo() {
             What scans of public MCP servers show
           </h2>
           <p className="mt-3 text-ink-soft">
-            Snapshot from 2026-12-12: 19,705 public MCP server URLs from the official registry,
-            scanned without credentials. Rescanned weekly.
+            Snapshot from {gradeStats.capturedAt.slice(0, 10)}: {n(gradeStats.cohortSize)} public MCP
+            server URLs from the official registry, scanned without credentials. Rescanned weekly.
           </p>
           <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded border border-paper-line bg-paper-line sm:grid-cols-4">
             {[
-              ['19,705', 'server URLs in registry'],
-              ['19,533', 'reachable + graded'],
-              ['3,032', 'heavy-write tools, no OAuth'],
-              ['1,803', 'grade D or F'],
-            ].map(([n, label]) => (
+              [n(gradeStats.cohortSize), 'server URLs in registry'],
+              [n(gradeStats.graded), 'reachable + graded'],
+              [n(gradeStats.authGap.heavyWriteNoAuth), 'heavy-write tools, no OAuth'],
+              [n(gradeStats.dOrF), 'grade D or F'],
+            ].map(([value, label]) => (
               <div key={label} className="flex flex-col bg-paper-card p-4">
                 <dt className="order-2 text-xs text-ink-mute">{label}</dt>
-                <dd className="text-2xl font-semibold text-ink">{n}</dd>
+                <dd className="text-2xl font-semibold text-ink">{value}</dd>
               </div>
             ))}
           </dl>
