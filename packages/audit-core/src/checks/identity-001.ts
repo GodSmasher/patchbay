@@ -68,7 +68,7 @@ export const identity001: Check = {
         evidence: `${r.url}'s authorization-server metadata does not list "${TOKEN_EXCHANGE_GRANT}" in grant_types_supported. Observed grant_types_supported: ${listed}. Without OBO/token-exchange, every tools/call from an AI agent carries only the agent's identity; the downstream MCP server cannot attribute actions to the end user, audit trails lose causality, and multi-tenant isolation becomes trust-based rather than token-based.`,
         fix: `Add "${TOKEN_EXCHANGE_GRANT}" to grant_types_supported in /.well-known/oauth-authorization-server and implement RFC 8693 at the token endpoint. Accept the agent's own access token plus a `
           + 'subject_token asserting the end-user identity, and return an access token whose `sub` identifies the end user.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/identity-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/identity-001',
       },
     ]
   },

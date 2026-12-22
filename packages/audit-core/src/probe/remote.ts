@@ -1,4 +1,5 @@
 import { detectPublicByDesign } from './ai-catalog'
+import { probeJwtAlgNone, probeJwtAlgConfusion } from './jwt-alg'
 import { detectCdnVendor, detectWafChallenge } from '../checks/waf-detect'
 import { diffManifest, serverIdFromUrl } from '../lib/manifest'
 import { fileManifestStore, makeEntry, type ManifestStore } from '../lib/manifest-store'
@@ -89,6 +90,25 @@ export interface RemoteProbeOptions {
    * the patchbay demo.
    */
   probeToolCalls?: boolean
+  /**
+   * When true, forge a JWT with `{"alg":"none"}` + empty signature and
+   * POST tools/list with Authorization: Bearer <forged>. If the server
+   * returns 2xx with a valid tools/list response, the verifier accepts
+   * unsigned tokens — JWT-ALG-001 critical auth-bypass. Only meaningful
+   * when the normal probe path already established authRequired=true;
+   * silent on public servers. One POST per audit, no AS writes. Opt-in.
+   */
+  probeJwtAlgNone?: boolean
+  /**
+   * When true, run the HS/RS confusion probe (JWT-ALG-002). Requires
+   * oauthAuthServer metadata with a `jwks_uri` holding at least one
+   * RSA key. The probe fetches the JWKS, re-encodes the first RSA key
+   * as a PEM and signs a HS256 JWT using that PEM as the HMAC secret.
+   * A buggy verifier that does not pin algorithm per key accepts it —
+   * the known public key is treated as the HMAC secret. Two reads
+   * (JWKS fetch + tools/list POST). Opt-in.
+   */
+  probeJwtAlgConfusion?: boolean
   /**
    * Public-metadata-only mode. The probe fetches the well-known OAuth
    * metadata documents, HEAD + initial GET on the MCP endpoint, and
@@ -355,7 +375,7 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
           const result = await parseJsonRpcResult<{ content?: Array<{ type?: string; text?: string }>; isError?: boolean }>(callRes, errors, 'tools/call ' + t.name)
           t.callProbe = {
             attempted: true,
-            outcome: 'ok',
+            outcome: result?.isError ? 'tool-error' : 'ok',
             content: result?.content ?? [],
             isError: result?.isError,
           }
@@ -521,6 +541,37 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
 
   void initRes
 
+  if (opts.probeJwtAlgNone && !opts.metadataOnly && endpoint && probe.authRequired) {
+    const issuer = authServer && typeof authServer === 'object' && typeof (authServer as Record<string, unknown>).issuer === 'string'
+      ? ((authServer as Record<string, unknown>).issuer as string)
+      : undefined
+    probe.jwtAlgNone = await probeJwtAlgNone({
+      endpoint,
+      authRequired: true,
+      serverUrl: url,
+      issuer,
+      timeoutMs,
+    })
+  }
+
+  if (opts.probeJwtAlgConfusion && !opts.metadataOnly && endpoint && probe.authRequired) {
+    if (authServer && typeof authServer === 'object') {
+      const as = authServer as Record<string, unknown>
+      const jwksUri = typeof as.jwks_uri === 'string' ? as.jwks_uri : undefined
+      const issuer = typeof as.issuer === 'string' ? as.issuer : undefined
+      probe.jwtAlgConfusion = await probeJwtAlgConfusion({
+        endpoint,
+        authRequired: true,
+        jwksUri,
+        serverUrl: url,
+        issuer,
+        timeoutMs,
+      })
+    } else {
+      probe.jwtAlgConfusion = { attempted: false, outcome: 'skipped', reason: 'no AS metadata' }
+    }
+  }
+
   if (endpoint && opts.probeAudienceToken && !opts.metadataOnly) {
     const probeToken = opts.probeAudienceToken
     const res = await postRpc(
@@ -645,8 +696,15 @@ async function parseTools(res: Response, errors: string[]): Promise<RemoteProbe[
       }
       return []
     }
-    const j = (await res.json()) as { result?: { tools?: RawTool[] } }
-    return absorb(j.result?.tools)
+    const bodyText = await res.text()
+    try {
+      const j = JSON.parse(bodyText) as { result?: { tools?: RawTool[] } }
+      return absorb(j.result?.tools)
+    } catch (e) {
+      errors.push(`tools/list body: ${bodyText.slice(0, 2000)}`)
+      errors.push(`tools/list parse: ${(e as Error).message}`)
+      return []
+    }
   } catch (e) {
     errors.push(`tools/list parse: ${(e as Error).message}`)
     return []
@@ -667,8 +725,15 @@ async function parseJsonRpcResult<T>(res: Response, errors: string[], label: str
       }
       return undefined
     }
-    const j = (await res.json()) as { result?: T }
-    return j.result
+    const bodyText = await res.text()
+    try {
+      const j = JSON.parse(bodyText) as { result?: T }
+      return j.result
+    } catch (e) {
+      errors.push(`${label} body: ${bodyText.slice(0, 2000)}`)
+      errors.push(`${label} parse: ${(e as Error).message}`)
+      return undefined
+    }
   } catch (e) {
     errors.push(label + ' parse: ' + (e as Error).message)
     return undefined

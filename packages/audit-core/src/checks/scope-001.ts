@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { optionalOAuthNote } from '../lib/anonymous-calls'
 import { authLikelyEnforcedElsewhere } from './prm-posture'
 
 /**
@@ -43,7 +44,7 @@ export const scope001: Check = {
       const authOptional = r.authRequired === false && !authLikelyEnforcedElsewhere(r)
       const sev = authOptional ? 'medium' : 'high'
       const noteSuffix = authOptional
-        ? ' OAuth is advertised but not enforced (anonymous tool calls succeed), so missing scopes bind no real caller today; the issue matters once auth is turned on.'
+        ? ' ' + optionalOAuthNote(r) + ' Missing scopes matter for every caller that does hold a token.'
         : ''
       const anyScope = r.tools.some((t) => Array.isArray(t.scopes) && t.scopes.length > 0)
       if (!anyScope) return [finding(`${r.tools.length} tools listed via tools/list on an OAuth-protected server, none declare scopes.${noteSuffix}`, sev)]
@@ -63,7 +64,7 @@ function finding(evidence: string, severity: 'high' | 'medium' = 'high'): CheckO
     title: 'No per-tool scopes declared',
     evidence,
     fix: 'Give every tool its own OAuth scope (`tool:name:action`). Reject tool calls whose token lacks the required scope.',
-    docsUrl: 'https://patchbay-mcp.dev/docs/scope-001',
+    docsUrl: 'https://patchbay-mcp.dev/audit/docs/scope-001',
     autofixTemplate: 'scopes',
   }
 }

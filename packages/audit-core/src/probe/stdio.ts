@@ -97,14 +97,41 @@ export async function probeStdio(command: string, opts: StdioProbeOptions = {}):
     exited = true
     if (typeof code === 'number') probe.exitCode = code
   })
+  // spawn() does not throw when the binary is missing or not executable: it
+  // returns a child and reports ENOENT / EACCES through an 'error' event on
+  // the next tick. Unhandled, that event takes the whole process down with a
+  // Node stack. Record it, and count the target as never started.
+  child.once('error', (err) => {
+    exited = true
+    probe.spawned = false
+    const code = (err as NodeJS.ErrnoException).code
+    errors.push(code === 'ENOENT' ? `spawn failed: command not found: ${probe.binary}` : `spawn failed: ${code ?? (err as Error).message}`)
+  })
+
+  // A target that exits before we write (e.g. `--stdio=true` or `--stdio=echo`)
+  // turns the first stdin.write() into an EPIPE. The stream's error event
+  // is unhandled by default and crashes the whole process, so patchbay-audit
+  // exited with a Node stack instead of a finding. Attach a handler.
+  child.stdin.on('error', (err) => {
+    errors.push(`stdin write failed: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`)
+  })
+  // write() returning false only means the buffer is full, so its result is
+  // not used: a real failure arrives through the 'error' handler above.
+  const writeLine = (payload: unknown): void => {
+    try {
+      child.stdin.write(JSON.stringify(payload) + '\n')
+    } catch (e) {
+      errors.push(`stdin write threw: ${(e as Error).message}`)
+    }
+  }
 
   try {
-    child.stdin.write(JSON.stringify(INIT_REQUEST) + '\n')
+    writeLine(INIT_REQUEST)
     const initResponse = await waitForResponseWithId(() => responses, 1, timeoutMs, () => exited)
     if (initResponse) probe.initializeOk = true
     else errors.push('initialize timed out or produced no response')
 
-    child.stdin.write(JSON.stringify(TOOLS_LIST_REQUEST) + '\n')
+    writeLine(TOOLS_LIST_REQUEST)
     const toolsResponse = await waitForResponseWithId(() => responses, 2, timeoutMs, () => exited)
     if (toolsResponse) {
       probe.toolsListOk = true

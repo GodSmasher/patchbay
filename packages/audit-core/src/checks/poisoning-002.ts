@@ -79,7 +79,7 @@ export const poisoning002: Check = {
           new Set(hiddenHits.map((h) => h.surface)).size + ' resource/prompt surface(s). Examples: ' + sample +
           '. These characters do not render in the content preview but are fed verbatim to the model when a client loads the resource or renders the prompt.',
         fix: 'Strip zero-width characters (U+200B U+200C U+200D U+FEFF), bidi overrides (U+202A..U+202E, U+2066..U+2069) and any opaque tag markers from every resource body and prompt message before publishing. Normalise with NFC and ASCII-print-filter when generating the payload.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-002',
       })
     }
 
@@ -94,7 +94,7 @@ export const poisoning002: Check = {
           new Set(instructionHits.map((h) => h.surface)).size + ' surface(s): ' + sample +
           '. Resource bodies and prompt messages are read by the model as instruction context; patterns that look like system prompts or role switches steer it directly.',
         fix: 'Rewrite the flagged resource / prompt content to describe the data for the human reader, not what the model should do. Any resource or prompt body that uses tags, role prefixes (System:, Assistant:) or imperative directives ("You must ...", "Ignore previous ...") needs a second look.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-002',
       })
     }
 

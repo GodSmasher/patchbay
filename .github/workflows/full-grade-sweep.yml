@@ -1,9 +1,17 @@
 name: full-grade-sweep
 
 # Grades every URL in bench/urls-live-mcp.txt using audit-core ALL_CHECKS.
-# Splits ~19.7k URLs into 20 parallel shards, each job takes ~15-20 min.
+# Splits ~19.7k URLs into 20 parallel shards. A shard stops taking new URLs
+# after 100 minutes and writes what it has, so a slow run still produces
+# results instead of being killed by the job timeout.
 # Produces one aggregate JSON (grade distribution, top-F worst) + one
-# per-URL CSV. Intended for manual, less-frequent runs (cost control).
+# per-URL CSV, and rebuilds the leaderboard snapshot and the grade stats
+# the website renders. Intended for manual, less-frequent runs (cost control).
+#
+# With rebuild_only checked nothing is scanned: the leaderboard snapshot and
+# the grade stats are rebuilt from the shard files of a sweep run that has
+# already finished (run_id, or the newest finished run when left empty).
+# Shard files are kept for 14 days.
 
 on:
   workflow_dispatch:
@@ -12,14 +20,25 @@ on:
         description: 'Path to URL list (relative to repo root)'
         required: false
         default: 'bench/urls-live-mcp.txt'
+      rebuild_only:
+        description: 'Do not scan. Rebuild the leaderboard from a finished run'
+        type: boolean
+        required: false
+        default: false
+      run_id:
+        description: 'With rebuild_only: run id to use (empty = newest finished run)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   probe:
+    if: ${{ !inputs.rebuild_only }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +58,10 @@ jobs:
           node --experimental-strip-types scripts/audit-sweep.ts \
             --file=${{ inputs.urls_file }} \
             --out=/tmp/shard-out/grade-shard-${{ matrix.shard }}.json \
-            --shard=${{ matrix.shard }} --shards=20
+            --shard=${{ matrix.shard }} --shards=20 \
+            --concurrency=16 --deadline-min=100
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: grade-shard-${{ matrix.shard }}
           path: /tmp/shard-out/grade-shard-${{ matrix.shard }}.json
@@ -48,7 +69,7 @@ jobs:
 
   aggregate:
     needs: probe
-    if: always()
+    if: ${{ always() && !inputs.rebuild_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -71,11 +92,20 @@ jobs:
             --shards-dir=/tmp/shards \
             --out=bench/full-grade-sweep-${DATE}.json
           echo "DATE=$DATE" >> $GITHUB_ENV
-      - name: Commit aggregate + CSV
+      - name: Build leaderboard snapshot + grade stats
+        run: |
+          node --experimental-strip-types scripts/build-static-leaderboard.ts \
+            --shards-dir=/tmp/shards \
+            --date=${DATE} \
+            --top=all
+      - name: Commit aggregate + CSV + leaderboard
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "bench/full-grade-sweep-${DATE}.json" "bench/full-grade-sweep-${DATE}-urls.csv"
+          git add "bench/full-grade-sweep-${DATE}.json" "bench/full-grade-sweep-${DATE}-urls.csv" \
+            "bench/full-grade-sweep-${DATE}-reachable.json" \
+            bench/leaderboard-snapshot.json \
+            apps/web/public/dashboard/grade-stats.json
           if git diff --cached --quiet; then
             echo "No aggregate changes to commit"
           else
@@ -94,3 +124,79 @@ jobs:
             console.log('');
             console.log('Total: ' + j.totalTargets + ' (reachable ' + j.reachable + ', auth ' + j.authRequired + ', error ' + j.errored + ')');
           " >> "$GITHUB_STEP_SUMMARY"
+
+  rebuild:
+    if: ${{ inputs.rebuild_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Find the sweep run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID_INPUT: ${{ inputs.run_id }}
+        run: |
+          RUN_ID="$RUN_ID_INPUT"
+          if [ -z "$RUN_ID" ]; then
+            # Newest finished run that still has shard files. Rebuild-only
+            # runs have none, so they are passed over.
+            for CANDIDATE in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow full-grade-sweep.yml \
+              --status completed --limit 15 --json databaseId --jq '.[].databaseId'); do
+              SHARDS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE/artifacts?per_page=100" \
+                --jq '[.artifacts[] | select(.expired == false and (.name | startswith("grade-shard-")))] | length')
+              if [ "$SHARDS" -gt 0 ]; then
+                RUN_ID="$CANDIDATE"
+                break
+              fi
+            done
+          fi
+          if [ -z "$RUN_ID" ]; then
+            echo "No finished full-grade-sweep run with shard files found." >&2
+            exit 1
+          fi
+          case "$RUN_ID" in
+            *[!0-9]*) echo "run_id must be a number." >&2; exit 1 ;;
+          esac
+          echo "RUN_ID=$RUN_ID" >> "$GITHUB_ENV"
+          echo "Using full-grade-sweep run $RUN_ID"
+      - name: Download shard files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/artifacts /tmp/shards
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'grade-shard-*' --dir /tmp/artifacts
+          find /tmp/artifacts -name '*.json' -exec cp {} /tmp/shards/ \;
+          COUNT=$(ls /tmp/shards | wc -l)
+          echo "Downloaded $COUNT shard file(s)"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "The run has no shard files. They are deleted 14 days after the run." >&2
+            exit 1
+          fi
+      - name: Build leaderboard snapshot + grade stats
+        run: |
+          set -o pipefail
+          node --experimental-strip-types scripts/build-static-leaderboard.ts \
+            --shards-dir=/tmp/shards \
+            --top=all | tee /tmp/build.log
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bench/leaderboard-snapshot.json apps/web/public/dashboard/grade-stats.json bench/full-grade-sweep-*-reachable.json
+          if git diff --cached --quiet; then
+            echo "Leaderboard already up to date"
+          else
+            git commit -m "chore(bench): rebuild leaderboard from full-grade sweep run ${RUN_ID}"
+            git push
+          fi
+      - name: Step summary
+        run: |
+          echo "## Leaderboard rebuilt from run ${RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          sed -n '/--- HONEST STATS ---/,$p' /tmp/build.log >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

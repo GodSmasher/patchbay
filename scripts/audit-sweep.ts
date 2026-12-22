@@ -7,7 +7,7 @@ const DEFAULT_TARGETS = [
   'https://mcp.context7.com/mcp',
 ]
 
-const CONCURRENCY = 8
+const DEFAULT_CONCURRENCY = 8
 const TIMEOUT_MS = 8000
 // Hard wall-clock cap per URL, enforced at the scheduler level in case
 // auditTarget's internal timeoutMs is not honored by every probe path.
@@ -25,6 +25,13 @@ async function main() {
   const shardsStr = parseArg('shards')
   const shard = shardStr !== undefined ? Number(shardStr) : undefined
   const shards = shardsStr !== undefined ? Number(shardsStr) : undefined
+  const CONCURRENCY = Math.max(1, Number(parseArg('concurrency') ?? DEFAULT_CONCURRENCY) || DEFAULT_CONCURRENCY)
+  // Soft deadline: after this many minutes no new URL is started and the
+  // results so far are written. Without it a shard that runs into the CI
+  // job timeout is killed before it writes anything and the whole shard
+  // is lost.
+  const deadlineMin = Number(parseArg('deadline-min') ?? 0)
+  const deadlineAt = deadlineMin > 0 ? Date.now() + deadlineMin * 60_000 : Infinity
   const urls = argv.filter((a) => !a.startsWith('--'))
   const fromFile = filePath
     ? readFileSync(filePath, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
@@ -41,6 +48,7 @@ async function main() {
   const queue = [...finalTargets]
   const workers = Array.from({ length: Math.min(CONCURRENCY, finalTargets.length) }, async () => {
     while (queue.length > 0) {
+      if (Date.now() >= deadlineAt) break
       const url = queue.shift()!
       process.stdout.write(`  scanning ${url} ... `)
       const started = Date.now()
@@ -60,6 +68,10 @@ async function main() {
     }
   })
   await Promise.all(workers)
+  const notScanned = [...queue]
+  if (notScanned.length > 0) {
+    console.log(`\nDeadline of ${deadlineMin} min reached: ${notScanned.length} of ${finalTargets.length} URL(s) not scanned.`)
+  }
 
   console.log('\n--- SUMMARY ---\n')
   const header = ['URL', 'reach', 'transport', 'authReq', 'tools', 'crit', 'high', 'med', 'low', 'info'].join(' | ')
@@ -106,6 +118,7 @@ async function main() {
       capturedAt: new Date().toISOString(),
       shard: shard !== undefined && shards !== undefined ? { index: shard, of: shards } : undefined,
       targets: finalTargets,
+      notScanned,
       totals,
       checkCounts,
       results: results.map((r) => {

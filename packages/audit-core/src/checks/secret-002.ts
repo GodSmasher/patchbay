@@ -62,7 +62,7 @@ export const secret002: Check = {
           fix:
             `If any of these is in fact the MCP server's own client-facing credential (not an upstream call), ` +
             `rotate on a schedule or move to OAuth 2.1 with refresh tokens. Otherwise no action needed on SECRET-002.`,
-          docsUrl: 'https://patchbay-mcp.dev/docs/secret-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/secret-002',
         },
       ]
     }
@@ -84,7 +84,7 @@ export const secret002: Check = {
           `Env vars that look like server-own credentials (not matching known upstream-service prefixes): ` +
           `${unknown.join(', ')}. No refresh_token request found in source.${upstreamNote}`,
         fix: 'Switch to OAuth 2.1 refresh tokens. Rotate at least every 24h; never store long-lived API keys as the only credential.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/secret-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/secret-002',
         autofixTemplate: 'oauth21',
       },
     ]

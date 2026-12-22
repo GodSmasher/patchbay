@@ -10,7 +10,7 @@ function finding(overrides: Partial<Finding> = {}): Finding {
     title: 'No authentication required',
     evidence: 'tools/list returned 6 tool(s) without credentials.',
     fix: 'Require OAuth 2.1.',
-    docsUrl: 'https://patchbay-mcp.dev/docs/auth-001',
+    docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
     verification: 'runtime-verified',
     affectedComponents: ['https://mcp.example.com/mcp'],
     reproductionSteps: 'POST tools/list without Authorization. 200 + tools array means the check fires.',
@@ -94,7 +94,7 @@ describe('renderMarkdown', () => {
 
   it('includes the finding docs url as an auto-link', () => {
     const md = renderMarkdown(report([finding()]))
-    expect(md).toContain('<https://patchbay-mcp.dev/docs/auth-001>')
+    expect(md).toContain('<https://patchbay-mcp.dev/audit/docs/auth-001>')
   })
 
   it('footer can be disabled', () => {

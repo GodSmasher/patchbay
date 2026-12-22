@@ -11,11 +11,22 @@ const nextConfig = {
   // longer necessary. Keeping it would pull esbuild (a runtime dep of the preflight
   // syntax check) through webpack's loaders and crash the build.
   poweredByHeader: false,
+  // Audit-product URLs sit under /audit so the root stays the hackathon
+  // page (frozen for Nebius judging). The CLI emits /audit/docs/<check-id>
+  // and /audit/api/report; both are served by the existing /docs and
+  // /api/report handlers via rewrite, with no file moves.
+  //
   // The CLI's post-audit CTA has pointed at /fix since 0.1.0, and that route
   // never existed. Temporary redirect so every installed CLI version lands on
   // the scanner (and its Watch signup) until a dedicated /fix page ships.
   async redirects() {
     return [{ source: '/fix', destination: '/scan?ref=cli', permanent: false }]
+  },
+  async rewrites() {
+    return [
+      { source: '/audit/docs/:id', destination: '/docs/:id' },
+      { source: '/audit/api/report', destination: '/api/report' },
+    ]
   },
   // "standalone" produces a self-contained server + minimal node_modules in .next/standalone,
   // which the Docker image copies as its only runtime payload. ~90 MB instead of ~500 MB.

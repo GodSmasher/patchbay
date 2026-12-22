@@ -1,3 +1,5 @@
+import gradeStats from '../../public/dashboard/grade-stats.json'
+
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info'
 
 export interface DocEntry {
@@ -28,7 +30,7 @@ export const DOCS: DocEntry[] = [
               · auto-detected read-only catalog (every tool name is read-shaped: get/list/search/fetch/read/query/show/describe/view/lookup/find/inspect/explain, no write tokens)
               · host matches a platform-IAM pattern where the auth layer is transport-level, not MCP bearer (*.googleapis.com, *.amazonaws.com, *.azure.com); tools/list is public discovery, tools/call enforces IAM out of band
 
-An AUTH-001 hit in the checkCounts on /audit therefore does NOT mean "auth gap" — it means "the check evaluated this server and emitted a finding", and the vast majority of fires on an open-source MCP registry land in the info tier. The actual auth-gap number is the sum of critical + high fires. On the 2026-12-12 full-registry sweep, that was 3,412 of 19,533 reachable servers (17.5 %), not 17,889 (91.6 %).`,
+An AUTH-001 hit in the checkCounts on /audit therefore does NOT mean "auth gap" — it means "the check evaluated this server and emitted a finding", and the vast majority of fires on an open-source MCP registry land in the info tier. The actual auth-gap number is the sum of critical + high fires. On the ${gradeStats.capturedAt.slice(0, 10)} full-registry sweep, that was ${gradeStats.authGap.total.toLocaleString('en-US')} of ${gradeStats.reachable.toLocaleString('en-US')} reachable servers (${((gradeStats.authGap.total / gradeStats.reachable) * 100).toFixed(1)} %).`,
     howToFix: `For a critical or high finding: require OAuth 2.1 bearer tokens on initialize and tools/*. Serve /.well-known/oauth-protected-resource pointing to an authorization server and reject unauthenticated calls with 401. For an info finding: no action needed if the posture is in fact public read-only. If any tool mutates state, declare the posture via /.well-known/ai-catalog.json (if the server is intentionally public) or rename the tool to carry a write verb so the check re-classifies to high or critical.`,
     spec: 'MCP authorization spec (2025-06-18)',
     specUrl: 'https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization',
@@ -123,6 +125,310 @@ The check only runs when you supply a probe token with --probe-audience=<token> 
     howToFix: `Validate the "aud" claim on every incoming bearer token. The expected audience is this MCP server's own resource identifier, the value you publish as "resource" in /.well-known/oauth-protected-resource. Reject any token whose audience does not match with HTTP 401.`,
     spec: 'RFC 8707 §2',
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc8707#section-2',
+  },
+  {
+    id: 'jwt-alg-001',
+    title: 'Server accepts JWT with alg=none (forged unsigned bearer)',
+    severity: 'critical',
+    oneLiner: 'tools/list succeeded with a bearer token whose JWT header declares {"alg":"none"} and whose signature segment is empty.',
+    whatItMeans: `Every JWT carries a header that names the algorithm used to sign it. A verifier that trusts that header, instead of pinning an algorithm server-side, will honor the token's own claim about how it was signed. When the header says "alg":"none", there is nothing to verify — the empty signature matches by definition.
+
+This bug was documented in 2015 (CVE-2015-9235 class) and keeps coming back whenever a library ships a default verifier that honors the token's self-declared algorithm. Any anonymous caller can mint a bearer for any subject by writing the payload themselves and setting alg=none.
+
+MCP's authorization spec requires bearer tokens to be validated per RFC 9068. Section 4 of that RFC mandates that verifiers reject tokens whose alg is not in a server-configured allowlist; "none" is never a valid alg for an access token.
+
+The probe is only run when the server requires authentication (otherwise there is nothing to bypass). It is a single POST that either 401s — the server correctly rejects — or 2xx with a tools/list response, which means the verifier accepts unsigned tokens.`,
+    howToFix: `Configure the JWT verifier with an explicit algorithm allowlist that excludes "none". For most identity providers this is {algorithms: ["RS256"]}. Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). Reject on alg mismatch before any payload inspection. To verify the fix, replay the probe:
+
+  curl -H "Authorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJ4In0." <endpoint>
+
+A correctly configured server returns 401.`,
+    spec: 'RFC 9068 §4',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
+  },
+  {
+    id: 'cors-001',
+    title: 'CORS policy misconfigured',
+    severity: 'high',
+    oneLiner: 'The CORS response headers include patterns the Fetch standard rejects at pre-flight (null origin, wildcard headers with credentials, wildcard methods with credentials).',
+    whatItMeans: `HEADERS-001.11 catches the single highest-severity CORS bug: Access-Control-Allow-Origin "*" paired with Credentials "true". This check surfaces the next-worst patterns, each shipping as its own finding so an operator can fix them independently.
+
+  1. Access-Control-Allow-Origin: null. The "null" origin is produced by sandboxed iframes, data: URLs and some file:// contexts. Any attacker page can craft it. A server that echoes it back is treating a forgeable identifier as a trusted origin.
+
+  2. Access-Control-Allow-Headers: * paired with Access-Control-Allow-Credentials: true. CORS "*" in the request-headers list behaves like the Origin wildcard: with credentials, browsers reject at pre-flight time, but it is a clear signal of a misconfigured allow-everything policy.
+
+  3. Access-Control-Allow-Methods: * paired with Credentials: true. Same shape as #2, different header.
+
+All three ship as "high" (not "critical") because browsers refuse to actually honor these combinations at request time, so there is no direct auth-bypass today. The signal is of an incoherent policy that trips the first time someone lifts credentials off. Confidence is high: value-match reads of headers.`,
+    howToFix: `Replace null and wildcards with explicit allowlists:
+
+  Access-Control-Allow-Origin: https://your-real-app.example   (echo back only matched origins)
+  Access-Control-Allow-Headers: content-type, authorization, mcp-session-id
+  Access-Control-Allow-Methods: POST, OPTIONS, GET
+
+If the endpoint is truly public and needs no credentials, remove Access-Control-Allow-Credentials instead.`,
+    spec: 'Fetch standard CORS section',
+    specUrl: 'https://fetch.spec.whatwg.org/#http-cors-protocol',
+  },
+  {
+    id: 'stream-001',
+    title: 'Server uses deprecated legacy-SSE transport',
+    severity: 'low',
+    oneLiner: 'The server was reached via the legacy SSE transport (separate POST plus long-lived GET /sse) instead of the modern Streamable-HTTP transport.',
+    whatItMeans: `The MCP spec revision 2025-06-18 introduced Streamable-HTTP (one endpoint, POST for requests, optional GET upgrade to text/event-stream) and marked legacy-SSE as deprecated-but-allowed for backwards compatibility. The 2026-07-28 revision keeps the deprecation in force.
+
+Legacy-SSE has two operational drawbacks the modern transport fixes:
+
+  Connection coupling. The client must maintain a long-lived SSE connection AND a correlated POST channel. Load balancers, ingress controllers and middleboxes break this pair more often than the single-endpoint model.
+
+  Session identity split. Some legacy-SSE implementations tied session identity to the SSE connection id without a server-side Mcp-Session-Id, which is where SESSION-BINDING-001 gets its name. Streamable-HTTP forced the session binding into one explicit header.
+
+Fires low: the server still works for clients that can speak either transport, this is a forward-compat signal, not a vulnerability.`,
+    howToFix: `Migrate to Streamable-HTTP. The reference SDKs — official @modelcontextprotocol/sdk, FastMCP, mcp-python — ship Streamable-HTTP handlers and treat legacy-SSE as back-compat only. Once clients you care about have updated, remove the GET /sse endpoint and serve both POST and GET upgrade on the same path.`,
+    spec: 'MCP spec revision 2025-06-18 (Streamable-HTTP)',
+    specUrl: 'https://modelcontextprotocol.io/specification/basic/transports',
+  },
+  {
+    id: 'rate-001',
+    title: 'No rate-limit telemetry header',
+    severity: 'low',
+    oneLiner: 'The server exposes write-shaped tools but its HTTP response carries no rate-limit header, so clients cannot back off gracefully.',
+    whatItMeans: `Automated clients hitting a write endpoint need a signal to back off against. Without one, every client defaults to retrying on failure, which turns an incident into a thundering herd. Operators reviewing logs cannot prove a throttle fired either.
+
+This check reads the response headers and looks for any of the common rate-limit telemetry identifiers:
+
+  draft-ietf-httpapi-ratelimit-headers (standards track):
+    ratelimit, ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy
+
+  GitHub / Twitter family (de facto):
+    x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, x-ratelimit-used, x-ratelimit-resource
+
+  429-partner (RFC 7231):
+    retry-after
+
+If none is present AND the server exposes at least one write-shaped tool, the finding fires. Severity is low when a heavy-write tool is present (delete, transfer, post, publish, pay, …) and info when only scaffolding writes are present. Confidence is medium: a reverse proxy can strip these, and the scanner sees one response.`,
+    howToFix: `Emit the standard rate-limit headers on every response:
+
+  ratelimit-limit: 100
+  ratelimit-remaining: 42
+  ratelimit-reset: 60
+
+On 429 responses also set retry-after. Most reverse proxies and API frameworks ship this as middleware (nginx: limit_req_zone, Cloudflare Rate Limiting rules, Express: express-rate-limit, FastAPI: slowapi).`,
+    spec: 'draft-ietf-httpapi-ratelimit-headers',
+    specUrl: 'https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/',
+  },
+  {
+    id: 'cache-001',
+    title: 'Credential-adjacent response missing Cache-Control: no-store',
+    severity: 'low',
+    oneLiner: "A response that carries, challenges for, or describes credentials ships without Cache-Control: no-store, so a shared proxy or browser cache on the path can retain the token response.",
+    whatItMeans: `RFC 6749 §5.1 is explicit about this. Any response that carries tokens, credentials, or OAuth metadata MUST include Cache-Control: no-store. MCP's authorization spec inherits it. Without the directive, an intermediate HTTP cache (CDN edge, corporate proxy, user-agent cache) can keep a 401 challenge, a token body, or a /.well-known/oauth-* response in storage. The follow-on risk is the specific intermediate: a shared cache can hand a credential-adjacent response to an unrelated caller, or serve a stale metadata document that points at a rotated endpoint.
+
+This check is deliberately conservative. It only fires when the captured response is credentials-adjacent, by one of:
+
+  - a WWW-Authenticate: Bearer challenge on the first reachable response,
+  - an OAuth authorization server metadata body (oauthAuthServer captured),
+  - an OAuth protected-resource metadata body (oauthProtectedResource captured).
+
+If none of those apply, CACHE-001 stays silent. Any other cache posture question belongs to HEADERS-001, which rates the server's general-purpose cache hygiene.`,
+    howToFix: `Set Cache-Control: no-store on every credential-adjacent response. The one-liner in every mainstream framework:
+
+  Express:  res.set('Cache-Control', 'no-store')
+  FastAPI:  Response(headers={'Cache-Control': 'no-store'})
+  Go:       w.Header().Set("Cache-Control", "no-store")
+  Rails:    response.headers['Cache-Control'] = 'no-store'
+
+If your server pre-dates HTTP/1.1 intermediaries in the path, also set Pragma: no-cache. Apply it to every route that returns a token, challenges for one, or serves /.well-known/oauth-authorization-server or /.well-known/oauth-protected-resource.`,
+    spec: 'RFC 6749 §5.1',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc6749#section-5.1',
+  },
+  {
+    id: 'oauth-revocation-002',
+    title: 'AS revocation_endpoint declared but posture violates RFC 7009',
+    severity: 'medium',
+    oneLiner: 'Authorization server metadata declares a revocation_endpoint, but it is HTTP, or cross-host with no declared client-auth methods, or declares "none" as an auth method while supporting confidential-client grants.',
+    whatItMeans: `OAUTH-REVOCATION-001 fires when the AS mints refresh tokens and has NO revocation endpoint. OAUTH-REVOCATION-002 covers the next class of failures: the endpoint is declared but at a location that either breaks the RFC or gives the client no path to use it safely.
+
+Three independent flaws, any of which trips this check:
+
+  (A) revocation_endpoint starts with http://. RFC 7009 §4.1 requires TLS because the endpoint receives tokens in the request body. HIGH severity; the plaintext token on the wire is the whole point of the rule.
+
+  (B) revocation_endpoint is hosted on a different registrable domain than the issuer AND revocation_endpoint_auth_methods_supported is not declared. The spec allows the AS to delegate the endpoint, but without a declared auth contract the client cannot prove ownership of the token being revoked. Any caller who guesses a token value can revoke it, which is a denial-of-service vector against legitimate clients.
+
+  (C) revocation_endpoint_auth_methods_supported contains only "none", and grant_types_supported includes a confidential-client grant (client_credentials, authorization_code, refresh_token). Unauthenticated revocation plus confidential clients means anyone who learns a token can revoke it; the intended authentication was meant to gate this and is bypassed.
+
+The three flaws are reported together under one finding. Severity is "high" when (A) applies, "medium" otherwise.`,
+    howToFix: `For each flaw that fires:
+
+  (A) Switch the revocation_endpoint to HTTPS. This is a one-line change in the AS configuration and mandatory per RFC 7009 §4.1.
+
+  (B) Host the revocation_endpoint under the same registrable domain as the issuer (e.g. both under example.com). If you must delegate to another host, declare revocation_endpoint_auth_methods_supported explicitly so a client knows how to authenticate against it.
+
+  (C) Remove "none" from revocation_endpoint_auth_methods_supported whenever any supported grant is confidential. Require client_secret_basic, client_secret_post, or private_key_jwt. A public-only AS (device_code only, no confidential clients) can keep "none".`,
+    spec: 'RFC 7009 §2.1 + §4.1',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc7009',
+  },
+  {
+    id: 'disclosure-001',
+    title: 'Server error output discloses internal paths or stack frames',
+    severity: 'medium',
+    oneLiner: 'The server returns, on an error path, strings that identify the filesystem layout, a developer workstation, a Node or Python stack frame, or a process.env reference. OWASP MCP Top 10 MCP03.',
+    whatItMeans: `OWASP MCP Top 10 MCP03 covers sensitive information disclosure. The common shape in MCP is an error response that Express or FastAPI would, by default, dress up with the full exception plus its stack trace. A caller who provokes an unhandled error gets back the server's filesystem layout, Node or Python frame paths, environment variable names, or the name of the developer workstation the server was built on.
+
+What we look for in the captured error haystack (rawErrors on a remote probe; stderrSnippet + rawErrors on a stdio probe):
+
+  absolute-posix-home:    /home/<user>/            (dev-box leak)
+  absolute-posix-root:    /root/                   (container-root leak)
+  absolute-posix-user:    /Users/<user>/           (macOS dev-box leak)
+  build-root:             /vercel/build/           (CI build path leak)
+  stack-at-anonymous:     at <sym> (<path>:<n>:<n>) (Node.js stack frame)
+  stack-file-url:         file:///.../*.mjs         (ESM stack frames)
+  python-stack:           File "<path>", line <n>, in <sym>
+  environ-dump:           process.env.<KEY>
+  node-modules:           node_modules/            (project layout)
+
+Severity is "medium" for any home/root/user/build-root/stack/env hit, "low" when only node_modules/ shows up on its own. Multiple matches in one error are deduplicated by label; one stack trace is one finding, not ten.
+
+We deliberately do NOT fire on /tmp/ or /var/ because scanners, mock servers, and CI fixtures legitimately echo them; the FP cost would outweigh the finding.`,
+    howToFix: `Install a global error handler that returns a generic shape to the caller and writes the raw stack only to the server's own logs:
+
+  Express:
+    app.use((err, req, res, _next) => {
+      logger.error(err)
+      res.status(500).json({ error: 'internal_error', request_id: req.id })
+    })
+
+  FastAPI:
+    @app.exception_handler(Exception)
+    async def catch_all(req, exc):
+        logger.exception(exc)
+        return JSONResponse({ 'error': 'internal_error' }, status_code=500)
+
+  MCP wrappers:
+    Catch exceptions inside each tools/* handler so a throw never bubbles
+    through the JSON-RPC envelope with .stack attached. Return the error
+    as a plain JSON-RPC error object with a sanitised message.
+
+The log line stays attached to a request_id the operator can find; the caller gets back the request_id plus a shape that tells them nothing about the server's filesystem or runtime.`,
+    spec: 'OWASP MCP Top 10 MCP03',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
+    id: 'impersonation-002',
+    title: 'Server claims a reserved brand it does not own',
+    severity: 'high',
+    oneLiner: "serverInfo.name claims a reserved brand (OpenAI, GitHub, Slack, Shopify, ...) and the server is not hosted on any of that brand's owned apex domains — the server is passing itself off as something it is not.",
+    whatItMeans: `MCP clients and registries index servers by the name the server reports to initialize. Nothing prevents a third party from standing up a server on their own host and calling it "Official OpenAI MCP" — the only thing in the way is a reader noticing. For an LLM operator who adds the server to a registry, the brand name is the trust signal.
+
+This check is strict on purpose. The retired /leaderboard/impersonation surface used Levenshtein distance against a brand list and produced two kinds of false positive we could not iron out: "openaq" (open-air-quality) matched "openai" at distance 1, and legitimate third-party wrappers like "com.hasdata/shopify" matched "shopify" and got flagged. Both are not impersonation.
+
+The rule here is namespace-ownership, with no edit distance:
+
+  1. serverInfo.name is tokenised on non-alphanumerics. Each token must
+     EXACTLY match (case-insensitive) a reserved brand name or alias.
+     "openaq" is not "openai". "openaide" is not "openai".
+  2. The name must either equal the brand verbatim ("OpenAI", "Slack",
+     "GitHub") or claim officialness nearby ("official", "verified",
+     "by <brand>", "<brand> inc"). A legit third-party wrapper will say
+     "Shopify wrapper" or "Unofficial GitHub tools"; those do not fire.
+  3. The server host must NOT be one of that brand's owned apex domains
+     or a subdomain of one. A server on api.openai.com that calls
+     itself "Official OpenAI MCP" is OpenAI, not an impersonator.
+
+A finding means a reader of the server registry would read the brand name and reasonably assume the server is run by the brand. That belief is wrong, and the gap is the attack surface.`,
+    howToFix: `Rename the server so it does not pass itself off as the brand:
+
+  OK   "Shopify wrapper (community)"
+  OK   "Unofficial GitHub tools"
+  OK   "mcp-shopify-adapter"
+  NOT  "Official Shopify MCP"       (claims official on a non-shopify host)
+  NOT  "Shopify"                    (bare brand on a non-shopify host)
+  NOT  "GitHub MCP by GitHub"       ("by GitHub" ownership claim on third-party host)
+
+If the server really IS run by the brand, host it under one of the brand's own apex domains (or a subdomain thereof). That makes the finding go away and gives the registry reader the right trust signal.`,
+    spec: 'OWASP MCP Top 10 MCP07',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
+    id: 'shadow-001',
+    title: 'Multiple tools share a normalised name (routing ambiguity)',
+    severity: 'medium',
+    oneLiner: 'Two or more tools on the same server collapse to the same normalised key (e.g. read_file and readFile both normalise to readfile). An MCP client that routes by name cannot pick one reliably.',
+    whatItMeans: `MCP clients and the model behind them pick a tool by matching the user's intent against the tool list. Most clients route by exact name first. When two names normalise to the same key, exact match stops working — the client has to fall back to picking by description, and the model behind it picks the one whose description sounds most relevant to the current step.
+
+That is a problem when the collision pairs a read-shape with a write-shape. If a server exposes both delete_user and deleteUser, the model may route "clean up test accounts" to the one with the more encouraging description rather than the one the operator intended. The destructive branch of the pair wins because the model does not see the pair as a pair.
+
+This check normalises each tool name by lowercasing and stripping every non-alphanumeric character:
+
+  read_file   →  readfile
+  readFile    →  readfile
+  read-file   →  readfile
+  ReadFile    →  readfile
+  READ.FILE   →  readfile
+
+If two or more distinct raw names in one server's tools/list collapse to the same key, the finding fires. Severity is high when at least one colliding name contains a heavy-write verb (delete, transfer, send, post, publish, cancel, refund, revoke, …) and medium otherwise.
+
+This check only looks inside one server's own tool list. It does not compare one server's names against another server's names and does not match against any brand allowlist.`,
+    howToFix: `Pick one casing convention and apply it across the whole tool list. MCP community default is snake_case; whichever you pick, the fix is to remove the duplicates:
+
+  tools:
+    - name: read_file     (keep)
+    - name: readFile      (remove, was an alias)
+    - name: read-file     (remove)
+
+If a duplicate exists on purpose as a back-compat alias for an older client, mark it deprecated in the description and remove it once every client you know of has migrated.`,
+    spec: 'OWASP MCP Top 10 MCP09',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
+    id: 'audit-001',
+    title: 'No request-id or trace header (tool invocations cannot be audited)',
+    severity: 'medium',
+    oneLiner: 'The server exposes write-shaped tools but its HTTP responses carry no per-request or per-trace identifier, so operators cannot correlate a specific tool invocation to a log line.',
+    whatItMeans: `Every destructive action deserves an audit trail. The minimum ingredient is a per-request identifier that the server returns on its response AND writes alongside the same call in its own logs. With it, an operator who sees "did something call delete_user today?" can grep one id across the whole stack. Without it, they cannot.
+
+This check reads the response headers from the server's first reachable response (the initialize call, or the 401 that fronts auth) and looks for any of the common identifiers:
+
+  x-request-id, request-id, x-correlation-id
+  x-amzn-requestid, x-amzn-trace-id, x-trace-id, x-b3-traceid, traceparent, tracestate
+  x-cloud-trace-context, x-datadog-trace-id
+  cf-ray, x-vercel-id, x-azure-ref, x-github-request-id
+
+If none of those is set AND the server exposes at least one write-shaped tool, the finding fires. Severity is medium when the server has a heavy-write tool (delete, transfer, post, publish, pay, refund, revoke, …) and low when the only write-shaped tools are scaffolding (start_app, run_example, …). Servers with only read-shaped tools are silent, because there is no destructive action to audit.
+
+A reverse proxy can strip headers that the application emitted. That is why confidence is medium — the scanner can only see what crosses the wire.`,
+    howToFix: `Emit x-request-id (de facto standard, a UUID or hex string per response) or W3C traceparent (RFC 9411, OpenTelemetry). Most frameworks ship this as middleware:
+
+  Express:   app.use(require("express-request-id")())
+  Fastify:   app.register(require("fastify-request-id"))
+  Starlette: app.add_middleware(RequestIDMiddleware)
+  Go chi:    r.Use(middleware.RequestID)
+
+Then log the same identifier alongside every tool call so a reader can search it after the fact. If a reverse proxy strips the id, add the x-request-id middleware at the edge too.`,
+    spec: 'OWASP MCP Top 10 MCP08',
+    specUrl: 'https://owasp.org/mcp-top-10/',
+  },
+  {
+    id: 'jwt-alg-002',
+    title: 'Server accepts HS256 JWT signed with RSA public key (alg confusion)',
+    severity: 'critical',
+    oneLiner: 'tools/list succeeded with a JWT whose header declared HS256 but whose signature was computed using the AS\'s RSA public key as the HMAC secret.',
+    whatItMeans: `Most authorization servers sign JWTs with RSA and publish the matching public key at a JWKS endpoint. Clients and resource servers download the public key to verify signatures.
+
+If a resource server's verifier does not pin an algorithm per key, an attacker can forge a token that claims {"alg":"HS256"} and sign it by calling HMAC-SHA256 with the public key bytes as the HMAC secret. The buggy verifier, seeing alg=HS256 in the header, calls HMAC-SHA256(publicKey, signingInput) — exactly what the attacker did — and the signature matches.
+
+Classic key-confusion attack: CVE-2016-5431 (python-jose), repeatedly rediscovered — Auth0 2019, node-jsonwebtoken pre-9 defaults, and countless downstream libraries whose "verify" method still honors the header's declared algorithm.
+
+The probe is only run when the server requires authentication, advertises authorization server metadata, and that metadata carries a jwks_uri with at least one RSA signing key. It fetches the JWKS, re-encodes the first RSA key as a PEM, and signs a HS256 JWT using that PEM as the HMAC secret. If the server returns 401, it is correctly pinning algorithms. If it returns 2xx with a tools/list envelope, the verifier is treating the public key as the HMAC secret.`,
+    howToFix: `Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option:
+
+  jsonwebtoken (Node):  jwt.verify(token, key, { algorithms: ["RS256"] })
+  PyJWT (Python):        jwt.decode(token, key, algorithms=["RS256"])
+  jose (JavaScript):    jwtVerify(token, key, { algorithms: ["RS256"] })
+
+To verify the fix, build a HS256 token using your own RSA public key as the HMAC secret and POST it to tools/list. A correctly configured server returns 401.`,
+    spec: 'RFC 9068 §4',
+    specUrl: 'https://datatracker.ietf.org/doc/html/rfc9068#section-4',
   },
   {
     id: 'manifest-001',
@@ -537,8 +843,8 @@ Tracks CWE-78 Improper Neutralization of Special Elements used in an OS Command;
     oneLiner: 'An MCP SDK dependency (or SDK-adjacent library) is pinned to or resolves to a version range intersecting a published CVE.',
     whatItMeans: `Fires only on directory targets. Patchbay parses npm and PyPI manifests plus lockfiles, then matches each MCP SDK dependency against the embedded CVE catalogue (NVD CVE-2026-52869 MCP Python SDK session-binding gap, CVE-2026-25536 MCP TypeScript SDK, and further entries synced from the mcp-cve-project index). Severity:
 
-  high    lockfile resolves to a vulnerable version, OR the declared pin admits only vulnerable versions.
-  medium  declared range admits vulnerable versions but no lockfile is present (install outcome depends on registry state).
+  high    lockfile resolves to a vulnerable version, OR there is no lockfile and the declared spec admits no fixed version (exact pin, upper bound below the fix).
+  low     no lockfile, and the declared range admits vulnerable and fixed versions: a fresh install resolves to the fixed one. Raise the lower bound and commit a lockfile.
   info    non-registry specs (workspace:, catalog:, file:, git+, latest, *) aggregated into one finding per repo.
 
 The matcher uses semver.intersects for npm (handles ||, hyphen ranges, >= loops) and PEP 440 for Python (handles ~=, ===, pre-releases). Stdio-only servers downgrade one level — both anchor CVEs are streamable-HTTP session bugs that stdio transport does not reach.`,

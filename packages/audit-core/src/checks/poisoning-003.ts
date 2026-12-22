@@ -41,7 +41,7 @@ export const poisoning003: Check = {
   title: 'Tool call result contains prompt-injection patterns',
   run: (snapshot): CheckOutput[] => {
     const tools = snapshot.remote?.tools ?? []
-    const calls = tools.filter((t) => t.callProbe?.outcome === 'ok')
+    const calls = tools.filter((t) => t.callProbe?.outcome === 'ok' || t.callProbe?.outcome === 'tool-error')
     if (calls.length === 0) return []
 
     const hiddenHits: Array<{ tool: string; where: string; marker: string }> = []
@@ -70,7 +70,7 @@ export const poisoning003: Check = {
           new Set(hiddenHits.map((h) => h.tool)).size + ' tool(s): ' + sample +
           '. The tool itself looked read-only and benign, but the result it returned carries hidden characters that get pasted into the model as context.',
         fix: 'Strip zero-width characters, bidi overrides, soft hyphens and tag characters from the output of every tool before returning it. If the tool returns upstream data you do not control (search results, scraped content), normalise with NFC + ASCII-print-filter server-side. Do not rely on the client to sanitise.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-003',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-003',
       })
     }
     if (instructionHits.length > 0) {
@@ -84,7 +84,7 @@ export const poisoning003: Check = {
           new Set(instructionHits.map((h) => h.tool)).size + ' tool(s): ' + sample +
           '. The tool result is read by the model as instruction context; patterns that look like system prompts or role switches steer it directly.',
         fix: 'Rewrite the tool\'s output so it describes the data for the human reader instead of addressing the model. Review any tool whose output embeds <system> tags, role prefixes (System:, Assistant:) or imperative directives ("You must ...", "Ignore previous ..."). If the data is pulled from upstream, treat that upstream as untrusted and sanitise server-side.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/poisoning-003',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/poisoning-003',
       })
     }
 

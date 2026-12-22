@@ -62,11 +62,14 @@ export const srcDrift001: Check = {
           `amend commit ${shortSha} (or add a follow-up commit) so manifest and lockfile ` +
           `change together. For CI, add a check that fails when a manifest edit is pushed ` +
           `without the paired lockfile update.`,
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-drift-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-drift-001',
       })
     }
 
     for (const miss of d.manifestLockfileMissing ?? []) {
+      // Example, sample, template and CI folders are not what gets deployed;
+      // nobody expects a lockfile there (3 of 3 hits in the 17-repo run).
+      if (NOT_SHIPPED_RE.test(miss.manifestPath)) continue
       out.push({
         id: 'SRC-DRIFT-001',
         severity: 'low' as const,
@@ -80,13 +83,17 @@ export const srcDrift001: Check = {
           miss.ecosystem === 'npm'
             ? 'Run `npm install` / `pnpm install` / `yarn install` once to generate a lockfile, commit it, and remove any `.gitignore` rule that suppressed it.'
             : 'Switch to a lockfile-tracked workflow: `uv lock`, `poetry lock`, `pdm lock`, or `pip-compile` with a committed constraints.txt, and commit the generated file.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/src-drift-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-drift-001',
       })
     }
 
     return out
   },
 }
+
+/** A manifest in one of these folders, at any depth, is illustration or tooling, not the server. */
+export const NOT_SHIPPED_RE =
+  /(?:^|[\\/])(?:examples?|samples?|demos?|templates?|fixtures?|docs?|tests?|__tests__|e2e|benchmarks?|\.github|\.devcontainer)[\\/]/i
 
 function redactEmail(e: string): string {
   const at = e.indexOf('@')

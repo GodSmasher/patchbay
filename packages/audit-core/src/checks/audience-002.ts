@@ -57,7 +57,7 @@ export const audience002: Check = {
           title: 'Server accepts bearer tokens with no audience claim',
           evidence: `tools/list was accepted at ${r.url} using a bearer token whose JWT payload has no \`aud\` claim at all (HTTP ${p.httpStatus}). Per RFC 9068 Section 4 the resource server MUST reject any JWT whose \`aud\` does not contain its identifier, and "not containing" includes "not present." A defensive check written as \`if (aud && aud !== me) reject\` has this early-exit bug.`,
           fix: 'Rewrite audience validation so a missing claim is a reject: `if (aud !== me) reject`, or for array audiences `if (!Array.isArray(aud) || !aud.includes(me)) reject`. Never fall back to accepting tokens that have no `aud` at all.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/audience-002',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/audience-002',
         },
       ]
     }
@@ -70,7 +70,7 @@ export const audience002: Check = {
         title: 'Missing-audience probe inconclusive',
         evidence: `tools/list with the missing-aud probe token returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server enforces audience-claim presence.`,
         fix: 'Retry the probe when the server is reachable, or use a different probe token whose JWT payload is empty of `aud`.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/audience-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/audience-002',
       },
     ]
   },

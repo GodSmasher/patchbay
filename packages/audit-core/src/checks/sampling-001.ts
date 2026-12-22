@@ -44,7 +44,7 @@ export const sampling001: Check = {
       title: 'Server advertises the deprecated sampling capability',
       evidence: 'The server\'s initialize response advertises the `sampling` capability. Per MCP 2026-07-28 sampling is deprecated and scheduled for earliest removal 2027-07-28. While it is still in use, server-originated completions reach the client\'s model with no boundary against user-originated prompts, giving the server a direct prompt-injection pathway and the ability to run completions on the client\'s quota.',
       fix: 'Remove `sampling` from the server capabilities if the server does not actually use it (common SDK-template leftover). If the server genuinely needs to delegate completions to the client, document the exact use case, enforce human-in-the-loop on every sampling request client-side, and plan a migration off sampling before the 2027-07-28 removal window.',
-      docsUrl: 'https://patchbay-mcp.dev/docs/sampling-001',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/sampling-001',
     }]
   },
 }

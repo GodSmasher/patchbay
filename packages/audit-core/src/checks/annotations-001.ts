@@ -74,7 +74,7 @@ export const annotations001: Check = {
       title: 'Tool annotations contradict the tool name (' + liars.length + ' tool(s))',
       evidence: liars.length + ' tool(s) carry MCP annotations that contradict the tool name: ' + sample + '. Per MCP 2026-07-28 annotations are a UX hint, not a guarantee — a client that trusts the hint will skip the confirmation prompt the hint was meant to govern.',
       fix: 'Match annotations to the actual tool behaviour. A tool whose name says delete/drop/send/transfer is destructive; a tool whose name says create/update/write is NOT read-only. If the mismatch is intentional (a wrapper tool that is safe to call), rename the tool so the name reflects what it does. Clients should also validate annotations against tool names themselves rather than taking server hints on faith.',
-      docsUrl: 'https://patchbay-mcp.dev/docs/annotations-001',
+      docsUrl: 'https://patchbay-mcp.dev/audit/docs/annotations-001',
     })
 
     return findings

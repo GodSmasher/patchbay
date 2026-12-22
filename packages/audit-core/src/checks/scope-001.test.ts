@@ -34,7 +34,9 @@ describe('SCOPE-001', () => {
     }))
     expect(r).toHaveLength(1)
     expect(r[0]!.severity).toBe('medium')
-    expect(r[0]!.evidence).toMatch(/not enforced|authRequired/i)
+    // Says what was observed, and does not claim that calls succeed.
+    expect(r[0]!.evidence).toMatch(/enforcement on tools\/call was not tested/i)
+    expect(r[0]!.evidence).not.toMatch(/anonymous tool calls succeed/i)
   })
 
   it('keeps high severity when authRequired is true', () => {

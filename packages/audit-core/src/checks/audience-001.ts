@@ -54,7 +54,7 @@ export const audience001: Check = {
           title: 'Server accepts cross-audience bearer tokens',
           evidence: `tools/list was accepted at ${r.url} using a bearer token minted for a different resource on the same authorisation server (HTTP ${p.httpStatus}). Per RFC 8707 Section 2 (client-side resource indicators), RFC 9068 Section 4 (server-side aud validation on JWT access tokens), and MCP authorization spec revision 2025-06-18 (retained in 2026-07-28), the server must reject tokens whose audience does not name its own resource identifier.`,
           fix: 'Validate the `aud` claim on every incoming bearer token. The expected audience is this MCP server\'s resource identifier (the one you advertise in /.well-known/oauth-protected-resource as `resource`). Reject with 401 any token whose `aud` does not match.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/audience-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/audience-001',
         },
       ]
     }
@@ -67,7 +67,7 @@ export const audience001: Check = {
         title: 'Cross-audience token probe inconclusive',
         evidence: `tools/list with the probe audience token returned ${p.httpStatus ?? 'no response'}${p.reason ? ` (${p.reason})` : ''}. Cannot tell whether the server enforces audience validation.`,
         fix: 'Retry the probe when the server is reachable, or use a different probe token.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/audience-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/audience-001',
       },
     ]
   },

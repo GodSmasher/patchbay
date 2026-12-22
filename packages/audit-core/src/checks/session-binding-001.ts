@@ -67,7 +67,7 @@ export const sessionBinding001: Check = {
             + 'Related to CVE-2026-52869 (MCP Python SDK session confusion): a session ID that is not bound to the init context lets any principal who learns it walk into the session.',
           fix:
             'Generate a fresh, cryptographically-random session ID per initialize call. Bind the session ID to the principal that created it (bearer token, client credential, or a fresh nonce from the init request). Reject any request whose `Mcp-Session-Id` was not issued to the presenting principal.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/session-binding-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/session-binding-001',
         },
       ]
     }
@@ -84,7 +84,7 @@ export const sessionBinding001: Check = {
             + 'A guessable session ID turns a missing-auth gap elsewhere into a session-hijack path. The MCP transport spec does not mandate a specific length; 128 bits is the floor.',
           fix:
             'Use at least 16 bytes of cryptographic randomness (encoded as 22+ base64 / 32+ hex chars) for every `Mcp-Session-Id`. Node `crypto.randomUUID()` is fine; a 10-char alphanumeric is not.',
-          docsUrl: 'https://patchbay-mcp.dev/docs/session-binding-001',
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/session-binding-001',
         },
       ]
     }

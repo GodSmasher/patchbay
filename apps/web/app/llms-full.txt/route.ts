@@ -1,21 +1,37 @@
 // /llms-full.txt — llmstxt.org "full" variant. Assembles the core
-// content (all 46 check-reference pages + top blog posts + the OAuth
+// content (every check-reference page + top blog posts + the OAuth
 // checklist overview + the hosted-audit page copy) as inline markdown
 // so an AI crawler can read the entire project in one request instead
-// of 40+ page fetches.
+// of 40+ page fetches. Check count is derived from ALL_CHECKS, no
+// hard-coded numbers.
 //
 // Content is pulled from the structured data the pages themselves
 // render from, so there is single source of truth and no drift.
 
 import { DOCS } from '../docs/_data'
 import { POSTS } from '../blog/_data'
+import { ALL_CHECKS } from '@patchbay-nebius/audit-core'
+import owaspMapping from '../../../../bench/check-owasp-mapping.json'
+import gradeStats from '../../public/dashboard/grade-stats.json'
+
+const n = (value: number) => value.toLocaleString('en-US')
 
 export const dynamic = 'force-static'
 export const revalidate = 3600
 
+const CHECK_COUNT = ALL_CHECKS.length
+const OWASP_CATEGORIES = new Set(
+  Object.values(owaspMapping.checks as Record<string, { owaspCategory: string | null }>)
+    .map((e) => e.owaspCategory)
+    .filter((c): c is string => typeof c === 'string' && c.length > 0),
+)
+const OWASP_MAPPED_CHECKS = Object.values(owaspMapping.checks as Record<string, { owaspCategory: string | null }>)
+  .filter((e) => typeof e.owaspCategory === 'string' && e.owaspCategory.length > 0).length
+const OWASP_TOTAL_REVIEWED = Object.keys(owaspMapping.checks as Record<string, unknown>).length
+
 const AUDIT_SECTION = `## /audit — hosted scanner
 
-Paste any public MCP endpoint URL. 38 security checks run server-side with an 8-second probe budget and return a letter grade (A-F), top findings and a shareable report. No sign-up, no install for the hosted scan. Free MIT-licensed CLI also available:
+Paste any public MCP endpoint URL. ${CHECK_COUNT} security checks run server-side with an 8-second probe budget and return a letter grade (A-F), top findings and a shareable report. No sign-up, no install for the hosted scan. Free MIT-licensed CLI also available:
 
 \`\`\`
 npx -y @patchbay-nebius/agent audit https://your-server.example.com/mcp
@@ -23,15 +39,15 @@ npx -y @patchbay-nebius/agent audit https://your-server.example.com/mcp
 
 ### Live cohort snapshot (crawled weekly)
 
-- 1,473 public MCP servers crawled from the official registry
-- 1,398 graded (reachable)
-- 171 carry grade D or F
-- 424 high-severity findings across the cohort
+- ${n(gradeStats.cohortSize)} public MCP servers crawled from the official registry
+- ${n(gradeStats.graded)} graded (reachable)
+- ${n(gradeStats.authGap.heavyWriteNoAuth)} servers expose heavy-write tools without OAuth
+- ${n(gradeStats.dOrF)} carry grade D or F
 
 ### How a scan runs
 
 1. **Probe + snapshot** — fetch \`/.well-known/oauth-protected-resource\`, \`/.well-known/oauth-authorization-server\`, \`initialize\`, \`tools/list\` (with and without a dummy bearer). Snapshot everything. 8-second total budget.
-2. **Checks** — 38 pure functions over the snapshot, no further IO. Severity reads the server's context (an auth-required server failing AUDIENCE-001 is critical; a public read-only server with the same miss is info).
+2. **Checks** — ${CHECK_COUNT} pure functions over the snapshot, no further IO. Severity reads the server's context (an auth-required server failing AUDIENCE-001 is critical; a public read-only server with the same miss is info).
 3. **Report** — scoring starts at 100: critical -30, high -15, medium -5, low -1. \`--ci\` fails the build. \`--sarif\` feeds GitHub code scanning.
 
 ### Methodology
@@ -72,7 +88,7 @@ ${d.oneLiner}
 
 ${specLine}
 
-Reference: https://patchbay-mcp.dev/docs/${d.id}
+Reference: https://patchbay-mcp.dev/audit/docs/${d.id}
 `
 }
 
@@ -132,7 +148,7 @@ ${blogSections}
 - npm CLI: https://www.npmjs.com/package/@patchbay-nebius/agent
 - Leaderboard JSON API: https://patchbay-mcp.dev/api/leaderboard
 - Vulnerability disclosure: https://github.com/GodSmasher/patchbay/security
-- OWASP MCP Top 10 (2025) coverage: 7 of 10 categories, 33 of 35 checks mapped
+- OWASP MCP Top 10 (2025) coverage: ${OWASP_CATEGORIES.size} of 10 categories, ${OWASP_MAPPED_CHECKS} of ${OWASP_TOTAL_REVIEWED} checks mapped
 - Public MCP CVE catalog: 802 CVEs, 770 (96%) fall in categories patchbay covers
 
 ## License

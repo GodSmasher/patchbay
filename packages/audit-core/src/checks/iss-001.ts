@@ -47,7 +47,7 @@ export const iss001: Check = {
         title: 'RFC 9207 iss parameter not advertised in OAuth metadata',
         evidence: `${r.url}'s authorization-server metadata does not set "authorization_response_iss_parameter_supported": true. MCP spec revision 2026-07-28 SHOULD-requires MCP authorization servers to send the iss parameter in authorization responses; without the metadata flag, clients cannot know to validate it per RFC 9207 Section 2.4.`,
         fix: 'Set "authorization_response_iss_parameter_supported": true in /.well-known/oauth-authorization-server and include the iss parameter in every authorization response (including error responses).',
-        docsUrl: 'https://patchbay-mcp.dev/docs/iss-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/iss-001',
         autofixTemplate: 'oauth21',
       },
     ]

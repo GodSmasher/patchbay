@@ -62,7 +62,7 @@ export const upstreamIdentityBypass001: Check = {
           + 'Either strip these headers at the ingress edge, or explicitly ignore them in the auth layer. '
           + 'Identity MUST come from a verified bearer, mTLS client cert, or an upstream proxy credential that the client cannot influence. '
           + 'If an upstream proxy legitimately injects these headers, pin the trusted proxy by IP + strip the headers on all other paths.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/upstream-identity-bypass-001',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/upstream-identity-bypass-001',
       },
     ]
   },

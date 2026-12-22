@@ -62,7 +62,7 @@ export const auth007: Check = {
         title: `Invalid bearer token returned HTTP ${status} instead of 401`,
         evidence: `${r.url} returned HTTP ${status} to a tools/list request carrying a bogus bearer token. Per MCP authorization spec revision 2026-07-28 ("Invalid or expired tokens MUST receive a HTTP 401 response") the correct status is 401 with a WWW-Authenticate header pointing at the authorization server.${wwwNote}`,
         fix: 'Return HTTP 401 with a WWW-Authenticate header on every request that carries an invalid or expired bearer token. Reserve 403 for authenticated requests that lack the required scope (use WWW-Authenticate error="insufficient_scope" there).',
-        docsUrl: 'https://patchbay-mcp.dev/docs/auth-007',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-007',
         autofixTemplate: 'oauth21',
       },
     ]

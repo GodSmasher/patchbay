@@ -72,6 +72,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'HIGH',
   },
   {
+    check: 'AUDIT-001',
+    category: 'Observability',
+    primarySource: 'OWASP MCP Top 10 MCP08 (Insufficient Logging & Monitoring)',
+    confidence: 'MEDIUM',
+  },
+  {
     check: 'AUTH-001',
     category: 'OAuth',
     primarySource: 'MCP Authorization spec §auth-required + three-way severity matrix for tool-verb shape',
@@ -114,9 +120,27 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'CACHE-001',
+    category: 'MCP',
+    primarySource: 'RFC 6749 §5.1 + MCP authorization spec',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'CORS-001',
+    category: 'Transport / Headers',
+    primarySource: 'Fetch standard CORS section + browser pre-flight semantics',
+    confidence: 'HIGH',
+  },
+  {
     check: 'DEPRECATED-001',
     category: 'MCP',
     primarySource: 'MCP spec revision history: sampling, logging, roots capabilities deprecated',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'DISCLOSURE-001',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP03 (Sensitive Information Disclosure)',
     confidence: 'HIGH',
   },
   {
@@ -144,6 +168,12 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'IMPERSONATION-002',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP07 (Insufficient Authentication / server identity); strict namespace-ownership, no edit distance',
+    confidence: 'HIGH',
+  },
+  {
     check: 'IMPLICIT-001',
     category: 'OAuth',
     primarySource: 'OAuth 2.1 §3.1.2 implicit grant removal',
@@ -153,6 +183,18 @@ const CHECK_MATRIX: CheckRow[] = [
     check: 'ISS-001',
     category: 'OAuth',
     primarySource: 'RFC 9207 §2 iss parameter requirement',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'JWT-ALG-001',
+    category: 'OAuth',
+    primarySource: 'RFC 9068 §4 (JWT Profile for OAuth 2.0 Access Tokens) + CVE-2015-9235 class',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'JWT-ALG-002',
+    category: 'OAuth',
+    primarySource: 'CVE-2016-5431 class + RFC 9068 §4 (JWT Profile — algorithm must be pinned)',
     confidence: 'HIGH',
   },
   {
@@ -172,6 +214,12 @@ const CHECK_MATRIX: CheckRow[] = [
     category: 'OAuth',
     primarySource: 'RFC 7009 + lifetime-flag inspection heuristic',
     confidence: 'MEDIUM',
+  },
+  {
+    check: 'OAUTH-REVOCATION-002',
+    category: 'OAuth',
+    primarySource: 'RFC 7009 §2.1 + §4.1 (revocation endpoint posture)',
+    confidence: 'HIGH',
   },
   {
     check: 'PKCE-001',
@@ -202,6 +250,12 @@ const CHECK_MATRIX: CheckRow[] = [
     category: 'LLM-specific',
     primarySource: 'Tool-manifest drift detection; patchbay-original scheme',
     confidence: 'CONTEXTUAL',
+  },
+  {
+    check: 'RATE-001',
+    category: 'Observability / Resilience',
+    primarySource: 'draft-ietf-httpapi-ratelimit-headers + GitHub/Twitter de-facto conventions',
+    confidence: 'MEDIUM',
   },
   {
     check: 'REDIRECT-001',
@@ -264,16 +318,40 @@ const CHECK_MATRIX: CheckRow[] = [
     confidence: 'MEDIUM',
   },
   {
+    check: 'SHADOW-001',
+    category: 'MCP',
+    primarySource: 'OWASP MCP Top 10 MCP09 (Tool-name shadowing / confusion); patchbay-original in-list duplicate detector',
+    confidence: 'HIGH',
+  },
+  {
     check: 'SRC-DEP-001',
     category: 'Vulnerability',
     primarySource: 'NVD CVE-2026-52869 (Python SDK) + CVE-2026-25536 (TypeScript SDK) + manifest-level version matching',
     confidence: 'CONTEXTUAL',
   },
   {
+    check: 'SRC-DRIFT-001',
+    category: 'Supply chain',
+    primarySource: 'npm "Avoid unlocked dependency drift" guidance + pnpm/Poetry/uv lockfile docs',
+    confidence: 'HIGH',
+  },
+  {
+    check: 'SRC-GIT-SECRET-001',
+    category: 'Supply chain',
+    primarySource: 'Common credential-pattern regex library + GitHub "rotate or rewrite" guidance for leaked secrets',
+    confidence: 'HIGH',
+  },
+  {
     check: 'SRC-SHELL-001',
     category: 'Code',
     primarySource: 'CWE-78 Improper Neutralization of Special Elements used in an OS Command + OWASP ASVS V5.3.4',
     confidence: 'CONTEXTUAL',
+  },
+  {
+    check: 'STREAM-001',
+    category: 'Transport',
+    primarySource: 'MCP spec revision 2025-06-18: Streamable-HTTP transport introduced, legacy SSE deprecated',
+    confidence: 'HIGH',
   },
   {
     check: 'TRANSPORT-001',

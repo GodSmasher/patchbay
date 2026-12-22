@@ -62,7 +62,7 @@ export const identity002: Check = {
         title: 'Token exchange advertised but token endpoint accepts unauthenticated clients',
         evidence: `${issuer} advertises "${TOKEN_EXCHANGE_GRANT}" in grant_types_supported, but token_endpoint_auth_methods_supported is ["none"]. Any client that reaches the token endpoint can perform a token exchange and assert an arbitrary subject identity in the subject_token; there is no cryptographic binding between the agent performing the exchange and the end-user identity it mints a token for. The OBO story works only if the AS can tell which agent is asking.`,
         fix: 'Require client authentication on the token endpoint for the token-exchange grant. Set token_endpoint_auth_methods_supported to one of ["client_secret_basic", "client_secret_post", "private_key_jwt", "tls_client_auth"] and enforce it. For public MCP clients that cannot keep a secret, use `tls_client_auth` with per-agent mTLS certificates or `private_key_jwt` with a per-agent key — never `none` for a grant that mints tokens on behalf of a third-party user identity.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/identity-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/identity-002',
       },
     ]
   },

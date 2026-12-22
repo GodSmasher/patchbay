@@ -91,6 +91,72 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     reproductionSteps: 'Mint a token with NO `aud` claim at all. POST tools/list. A naive `if (aud && aud !== me) reject` will let it through.',
     remediation: 'Reject tokens whose `aud` claim is missing entirely. Treat absence as mismatch, not as permission.',
   },
+  'JWT-ALG-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}}/mcp (JWT verifier)'],
+    reproductionSteps: 'Forge `header.payload.` where header is {"alg":"none","typ":"JWT"} (base64url) and the signature segment is empty. POST tools/list with Authorization: Bearer <forged>. A verifier that honors header.alg will accept it.',
+    remediation: 'Configure the JWT verifier with an explicit algorithm allowlist (e.g. {algorithms: ["RS256"]}) that never includes "none". Reject on alg mismatch before any payload inspection. CVE-2015-9235 class.',
+  },
+  'JWT-ALG-002': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}}/mcp (JWT verifier)', '{{authServer}}/.well-known/jwks.json (RSA public key used as HMAC secret)'],
+    reproductionSteps: 'Fetch the AS JWKS and pick an RSA signing key. Re-encode it as SPKI PEM. Sign HS256(signingInput, pem) where signingInput is "<base64url header>.<base64url payload>", header = {"alg":"HS256","kid":"<the key id>","typ":"JWT"}. POST tools/list with that bearer. A verifier that does not pin alg per key will accept it.',
+    remediation: 'Configure the JWT verifier with an explicit algorithm allowlist that matches the key type. For RSA keys published via JWKS, pin {algorithms: ["RS256"]} (never "HS*"). Most libraries ship this as a required option (jsonwebtoken v9+, PyJWT, jose). CVE-2016-5431 class.',
+  },
+  'AUDIT-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)', '{{target}} (incident response / audit trail)'],
+    reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of x-request-id, request-id, x-correlation-id, x-amzn-requestid, x-amzn-trace-id, x-trace-id, x-b3-traceid, traceparent, cf-ray, x-vercel-id, x-github-request-id, x-datadog-trace-id, x-cloud-trace-context is present, and the server exposes write-shaped tools, there is no identifier that ties the call to any log line.',
+    remediation: 'Emit x-request-id (de facto standard, UUID or hex) or W3C traceparent per response. Available as middleware in every mainstream framework. Log the same identifier alongside every tool invocation so an incident responder can search it after the fact.',
+  },
+  'SHADOW-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (tool catalog / name namespace)'],
+    reproductionSteps: 'POST tools/list to {{target}}. Normalise each tool name by lowercasing and stripping every non-alphanumeric character. If two or more distinct raw names collapse to the same normalised key (e.g. read_file + readFile → readfile), the server exposes a tool-name collision. Clients that route by name cannot pick one deterministically; the model picks by description.',
+    remediation: 'Rename the colliding tools so each has a unique canonical form. Pick one casing convention (MCP community default is snake_case) and apply it across the whole tool list. If a duplicate exists as a back-compat alias for an older client, remove it once clients have migrated.',
+  },
+  'CORS-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (CORS policy on the MCP endpoint)'],
+    reproductionSteps: 'Send an OPTIONS pre-flight to {{target}} with Origin: https://attacker.example and Access-Control-Request-Headers: authorization. Read the response. ACAO "null" is sandbox-bypass; ACAH "*" or ACAM "*" paired with ACAC "true" is an incoherent allow-everything policy that ships broken.',
+    remediation: 'Replace null and wildcard values with explicit allowlists: ACAO echoes back only real origins that match a server-side allowlist; ACAH enumerates the request headers you actually accept; ACAM enumerates the HTTP methods you actually accept. Remove ACAC "true" where the endpoint is public.',
+  },
+  'STREAM-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (transport layer)'],
+    reproductionSteps: 'Probe {{target}} with the MCP transport-negotiation sequence. If the server only answers on a separate POST endpoint plus a long-lived GET /sse connection (and refuses Streamable-HTTP), it is on the deprecated legacy-SSE transport.',
+    remediation: 'Migrate to Streamable-HTTP (MCP spec 2025-06-18). The reference SDKs ship Streamable-HTTP handlers and treat legacy-SSE as back-compat only. Once your known clients have updated, remove the GET /sse endpoint and serve both POST and GET upgrade on one path.',
+  },
+  'RATE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)'],
+    reproductionSteps: 'POST tools/list to {{target}} and read the response headers. If none of ratelimit-limit, ratelimit-remaining, ratelimit-reset, ratelimit-policy, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, x-ratelimit-used, x-ratelimit-resource, retry-after is present, and the server exposes write-shaped tools, there is no signal for a client to back off against.',
+    remediation: 'Emit the draft-ietf-httpapi-ratelimit-headers on every response: ratelimit-limit, ratelimit-remaining, ratelimit-reset. On 429 set retry-after. Available as middleware in nginx (limit_req_zone), Cloudflare Rate Limiting, express-rate-limit, FastAPI slowapi.',
+  },
+  'IMPERSONATION-002': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}} (serverInfo identity)'],
+    reproductionSteps: 'Run initialize against {{target}} and read serverInfo.name. Tokenise it on non-alphanumerics and check whether any token EXACTLY matches a reserved brand (openai, github, slack, shopify, ...). If it does, and the name either equals the brand verbatim or carries an "official"/"verified"/"by X" claim, and the host is not a subdomain of one of that brand`s owned apex domains, the server is claiming an identity it does not control.',
+    remediation: 'Rename the server so it does not pass itself off as the brand. A legitimate third-party wrapper is fine as "brand wrapper" or "unofficial brand tools"; it is NOT fine as "Official brand" or just "brand". If the server really is run by the brand, host it on one of the brand`s own apex domains.',
+  },
+  'CACHE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (HTTP response plane)'],
+    reproductionSteps: 'POST tools/list to {{target}} without a token, or GET /.well-known/oauth-authorization-server. If the response is credentials-adjacent (WWW-Authenticate: Bearer, or an OAuth metadata body) and its Cache-Control header does NOT contain "no-store", the response is cacheable by intermediaries. RFC 6749 §5.1 mandates Cache-Control: no-store on token and credential responses.',
+    remediation: 'Set Cache-Control: no-store (and optionally Pragma: no-cache for HTTP/1.0 intermediaries) on every response that carries, challenges for, or describes credentials. One-liner in every framework: Express `res.set("Cache-Control","no-store")`, FastAPI `Response(headers={"Cache-Control":"no-store"})`, Go `w.Header().Set("Cache-Control","no-store")`.',
+  },
+  'OAUTH-REVOCATION-002': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}} (authorization server revocation endpoint)'],
+    reproductionSteps: 'Fetch the authorization server metadata at {{target}} (/.well-known/oauth-authorization-server). If revocation_endpoint is declared and (A) begins with http://, OR (B) its host differs from the issuer host with no revocation_endpoint_auth_methods_supported declared, OR (C) revocation_endpoint_auth_methods_supported is ["none"] while grant_types_supported includes a confidential-client grant, the revocation path breaks RFC 7009.',
+    remediation: '(A) Switch the revocation_endpoint to HTTPS (RFC 7009 §4.1 is mandatory). (B) Host the revocation_endpoint under the same registrable domain as the issuer, or declare revocation_endpoint_auth_methods_supported explicitly so a client knows how to authenticate. (C) Remove "none" from revocation_endpoint_auth_methods_supported when any supported grant is confidential; require client_secret_basic, client_secret_post or private_key_jwt.',
+  },
+  'DISCLOSURE-001': {
+    verification: 'runtime-verified',
+    affectedComponents: ['{{target}} (error-path output)'],
+    reproductionSteps: 'POST malformed JSON-RPC to {{target}} and read the response body, or spawn the stdio server and read its stderr on an initialize failure. If the captured text matches any of /home/<user>/, /root/<name>, /Users/<user>/, /vercel/build/, a Node.js `at <sym> (<path>:<n>:<n>)` stack frame, a Python traceback, a process.env.<KEY> reference, or node_modules/, the server leaks state via its error path.',
+    remediation: 'Install a global error handler that returns a generic shape (e.g. `{ error: "internal_error", request_id }`) and writes the raw stack only to logs. Express: `app.use((err,req,res,_n) => { res.status(500).json({error:"internal_error"}); logger.error(err) })`. FastAPI: an `@app.exception_handler(Exception)` returning a sanitised JSONResponse. For MCP, wrap tools/* handlers so a thrown exception never bubbles through the JSON-RPC envelope with its .stack attached.',
+  },
 
   // ===== SCOPE hygiene =====
   'SCOPE-001': {
@@ -114,10 +180,16 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     remediation: 'Rotate the exposed credential immediately. Scrub it from git history with git filter-repo. Add the leaking file to .gitignore. Wire a pre-commit secret scanner (see scripts/precommit-secret-scan.sh in this repo).',
   },
   'SECRET-002': {
-    verification: 'source-confirmed',
+    // Verification tier is potential-fp, not source-confirmed. The check
+    // matches env-variable NAMES (contains KEY/TOKEN/SECRET/…) and looks
+    // for the absence of a refresh_token request call. Neither proves the
+    // credential is server-own vs an upstream-API key, so the finding needs
+    // human adjudication. source-confirmed was misleading — fixed per
+    // external CLI review 2026-12-14.
+    verification: 'potential-fp',
     affectedComponents: ['environment-variable usage in the target directory'],
-    reproductionSteps: 'Grep the target directory for process.env.<name>. Any env var whose name looks like a secret (contains KEY, TOKEN, SECRET, …) that is used but not declared in .env.example signals a missing operator setup doc.',
-    remediation: 'Add every secret-shaped env var to .env.example with a placeholder value and a brief comment so operators know what to provide.',
+    reproductionSteps: 'Grep the target directory for process.env.<name>. Any env var whose name looks like a secret (contains KEY, TOKEN, SECRET, …) that is used but not declared with a refresh flow is a candidate — but the pattern also matches third-party API keys that legitimately have no refresh (Stripe, Twilio, …), so confirm by inspecting the call site before acting.',
+    remediation: 'If this env var is the MCP server\'s own client-facing credential, move to OAuth 2.1 with refresh tokens and rotate at least every 24h — never ship a long-lived API key as the only credential. If it is an upstream-service key (GitHub, Stripe, OpenAI, …), the finding is a false positive on this check and no action is needed. Document the operator setup regardless by adding every secret-shaped env var to .env.example with a placeholder.',
   },
 
   // ===== TRANSPORT posture =====
@@ -312,7 +384,7 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
   'SRC-SHELL-001': {
     verification: 'potential-fp',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Open the file at the line reported. Confirm that (1) the file registers an MCP tool, resource or prompt handler (e.g. `server.tool(`, `@mcp.tool`, `setRequestHandler(CallToolRequestSchema`), (2) the shell sink\'s first argument is dynamic (a template literal, f-string, concatenation or variable), and (3) the interpolated identifier is reachable from a `tools/call` params field. A hit in a build / release / install script is reported at low and is not a tool-handler bug.',
+    reproductionSteps: 'Open the file at the line reported. Confirm that (1) the file registers an MCP tool, resource or prompt handler (e.g. `server.tool(`, `@mcp.tool`, `setRequestHandler(CallToolRequestSchema`), (2) the shell sink\'s first argument is dynamic (a template literal, f-string, concatenation or variable), and (3) the interpolated identifier is reachable from a `tools/call` params field. A hit in build, setup or command-line code (scripts/, cli/, wizard/, setup/, codemod/, evals/, install and release scripts) is reported at low and is not a tool-handler bug.',
     remediation: 'Switch to an argv-list API: `child_process.spawn` / `execFile` with the binary first and arguments as discrete array elements (Node), or `subprocess.run([...], shell=False)` / `asyncio.create_subprocess_exec(*argv)` (Python). If a shell is unavoidable (pipes, redirects), wrap every dynamic value with `shell-quote` (Node) or `shlex.quote` (Python) and validate against a strict allow-list first.',
   },
   'SRC-DEP-001': {
@@ -338,8 +410,8 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
   'PROBE-001': {
     verification: 'potential-fp',
     affectedComponents: ['{{target}}'],
-    reproductionSteps: 'Inconclusive probe. Finding exists only to flag that the audit could not reach the server reliably (timeout, TLS failure, non-MCP response).',
-    remediation: 'No remediation on the operator side. Re-run the audit from a network that can reach the host.',
+    reproductionSteps: 'Scanner-side marker, not a finding on the target. Fires in three shapes: (a) server did not respond to any request (timeout, TLS failure, DNS, non-MCP response), (b) server responded but no MCP initialize, no tools/list and no /.well-known/oauth-* succeeded (probably a different transport or a non-root path), (c) server is auth-walled and patchbay has no credentials.',
+    remediation: 'Follow the specific fix on each finding: for an auth-walled server re-run with --auth=<bearer> or --auth-header or `patchbay-audit oauth <url>`; for an opaque reachable server pass --json to inspect the raw snapshot and verify the transport / path; for a hard-unreachable host re-run from a network that can reach it and confirm the server is up. There is no server-side action required by this finding itself.',
   },
 }
 

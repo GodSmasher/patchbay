@@ -5,6 +5,7 @@ import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
 import { probeGitHistory, type GitHistoryProbeOptions } from './git-history'
 import { probeGitDrift, type GitDriftProbeOptions } from './git-drift'
+import { looksLikeSecretEnvName } from '../lib/secret-env-name'
 
 // Tightened secret detectors (unchanged from v0.14).
 // Real OpenAI keys are `sk-<48 chars of base62>` or `sk-proj-<base62>`;
@@ -109,6 +110,21 @@ const CORPUS_PATH_PATTERNS: RegExp[] = [
   /^(bench(?:marks?)?|corpus|corpora|golden|validation)([\\/])/i,
 ]
 const CORPUS_FIXTURE_FILENAME_RE = /(?:^|[\\\/_.-])(?:positive|negative|corpus|corpora|golden|fixture|sample|snapshot|baseline)(?:[^\\\/]*)$/i
+
+/**
+ * Data files in a repo-root benchmark / corpus directory whose name does
+ * not carry a fixture word (`benchmarks/quality/dataset_100.json`). These
+ * are usually synthetic test cases, but the name does not prove it, so a
+ * hit is still reported, as a low "check this" note instead of a critical
+ * leak. Only data formats qualify: a `.env`, config or source file under
+ * `benchmarks/` keeps full severity.
+ */
+const BENCH_DATA_EXT_RE = /\.(?:json|jsonl|ndjson|csv|tsv)$/i
+
+function isBenchDataPath(rel: string): boolean {
+  if (!CORPUS_PATH_PATTERNS.some((re) => re.test(rel))) return false
+  return BENCH_DATA_EXT_RE.test(rel)
+}
 
 function isCorpusPath(rel: string): boolean {
   if (!CORPUS_PATH_PATTERNS.some((re) => re.test(rel))) return false
@@ -270,7 +286,7 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
           const line = text.slice(0, m.index).split('\n').length
           const lineText = text.split('\n')[line - 1] ?? ''
           if (EXAMPLE_PATTERNS.some((p) => p.test(lineText))) continue
-          probe.secretHits.push({ path: rel, line, pattern: pname, match: m[0] })
+          probe.secretHits.push({ path: rel, line, pattern: pname, match: m[0], ...(isBenchDataPath(rel) ? { testData: true } : {}) })
           if (probe.secretHits.length > 100) break
         }
       }
@@ -304,7 +320,7 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
 
   walk(rootAbs, 0)
   probe.envVarsUsed = [...envSet].sort()
-  probe.secretEnvVarsUsed = probe.envVarsUsed.filter((v) => /KEY|TOKEN|SECRET|PASSWORD|PASS\b/.test(v))
+  probe.secretEnvVarsUsed = probe.envVarsUsed.filter(looksLikeSecretEnvName)
   if (shellHits.length > 0) probe.shellExecCallSites = shellHits
   if (truncated) probe.truncated = true
   if (skippedLarge > 0) probe.skippedLargeCount = skippedLarge

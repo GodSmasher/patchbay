@@ -66,7 +66,7 @@ export const manifest002: Check = {
         title: `Breaking manifest change(s): ${buckets.breaking.length} item(s)`,
         evidence: renderBucket('Breaking (will break existing clients)', buckets.breaking, delta, surface),
         fix: 'Treat this like a major-version bump of the server. Notify clients before deploying, or hold back until clients upgrade. If the change was unintended, roll back the server.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/manifest-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/manifest-002',
       })
     }
     if (buckets.semantic.length) {
@@ -77,7 +77,7 @@ export const manifest002: Check = {
         title: `Semantic drift in tool description(s): ${buckets.semantic.length} item(s)`,
         evidence: renderBucket('Semantic drift (shape unchanged, meaning changed)', buckets.semantic, delta, surface),
         fix: 'Review the description diff. A rewritten tool description changes how the LLM uses the tool and can introduce new behaviours without any schema change. Confirm the new text matches the tool\'s actual behaviour. If accepted, re-pin with `--trust`.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/manifest-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/manifest-002',
       })
     }
     if (buckets.additive.length) {
@@ -88,7 +88,7 @@ export const manifest002: Check = {
         title: `Additive manifest change(s): ${buckets.additive.length} item(s)`,
         evidence: renderBucket('Additive (existing clients keep working)', buckets.additive, delta, surface),
         fix: 'No action required for existing clients. If you want to use the new surface, update your client. Re-pin with `--trust` once reviewed.',
-        docsUrl: 'https://patchbay-mcp.dev/docs/manifest-002',
+        docsUrl: 'https://patchbay-mcp.dev/audit/docs/manifest-002',
       })
     }
 
