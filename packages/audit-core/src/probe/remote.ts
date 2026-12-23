@@ -227,6 +227,13 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     }
   }
 
+  // A 401/403 that challenges for a bearer token is an MCP authwall even
+  // with an empty body: the MCP authorization spec (RFC 9728) has the
+  // server answer exactly like this, `WWW-Authenticate: Bearer ...`, often
+  // with `resource_metadata=`. A CDN or WAF block page does not send it.
+  const challengesForBearer = (res: Response | null): boolean => /^\s*bearer\b/i.test(res?.headers.get('www-authenticate') ?? '')
+  const looksLikeAuthwall = async (res: Response | null): Promise<boolean> => challengesForBearer(res) || (await bodyLooksMcp(res))
+
   const candidates = pathCandidates(url)
   let endpoint: string | undefined
   let initRes: Response | null = null
@@ -235,9 +242,10 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
     const res = await postRpc(candidate, INITIALIZE_BODY)
     if (!res) continue
     if (res.status === 401 || res.status === 403) {
-      // Only count as an MCP authwall when the body is JSON-RPC-shaped.
-      // Generic HTML 403 from a CDN / ingress is not an MCP server.
-      if (!(await bodyLooksMcp(res))) continue
+      // Only count as an MCP authwall when the answer challenges for a
+      // bearer token or the body is JSON-RPC-shaped. Generic HTML 403 from
+      // a CDN / ingress is not an MCP server.
+      if (!(await looksLikeAuthwall(res))) continue
       endpoint = candidate
       probe.reachable = true
       probe.authRequired = true
@@ -310,7 +318,7 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
         break
       }
       if (res.status === 401 || res.status === 403) {
-        if (!(await bodyLooksMcp(res))) continue
+        if (!(await looksLikeAuthwall(res))) continue
         endpoint = candidate
         probe.reachable = true
         probe.authRequired = true
