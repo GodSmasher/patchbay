@@ -55,7 +55,7 @@ function parseMetadata(src, path) {
 const VALID_CONFIDENCE = new Set(['HIGH', 'MEDIUM', 'CONTEXTUAL'])
 
 const files = readdirSync(CHECKS_DIR).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
-const SKIP_FILES = new Set(['index.ts', 'test-helpers.ts', 'tool-shapes.ts', 'prm-posture.ts', 'upstream-service-patterns.ts', 'waf-detect.ts'])
+const SKIP_FILES = new Set(['index.ts', 'test-helpers.ts', 'tool-shapes.ts', 'prm-posture.ts', 'upstream-service-patterns.ts', 'waf-detect.ts', 'tenancy-signals.ts'])
 
 const rows = []
 const errors = []
