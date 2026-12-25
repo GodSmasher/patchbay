@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join, dirname, posix } from 'node:path'
 import type { DirectoryProbe } from '../types'
 
@@ -106,18 +106,27 @@ export function probeGitDrift(
 
   const missing: NonNullable<DirectoryProbe['manifestLockfileMissing']> = []
   // Report missing lockfile once per ecosystem, named after the first
-  // manifest file encountered in HEAD. A repo with 12 package.jsons in
-  // a monorepo still gets one npm entry.
+  // manifest in HEAD that actually declares a dependency. A repo with 12
+  // package.jsons in a monorepo still gets one npm entry. A manifest that
+  // declares nothing (a package.json holding only scripts, a pyproject.toml
+  // holding only tool configuration) has nothing a lockfile could pin, so
+  // it is no finding.
   if (hasNpmManifest && !hasNpmLock) {
-    const first = headFiles.find((f) => NPM_MANIFEST_RE.test(f))!
-    missing.push({ ecosystem: 'npm', manifestPath: first })
+    const first = headFiles.find((f) => NPM_MANIFEST_RE.test(f) && declaresDependencies(root, f))
+    if (first) missing.push({ ecosystem: 'npm', manifestPath: first })
   }
   if ((hasPyToml && !hasPyTomlLock) || (hasPyReq && !hasPyReqLock) || (hasPipfile && !hasPipfileLock)) {
     const first =
-      headFiles.find((f) => PY_TOML_RE.test(f)) ??
-      headFiles.find((f) => PY_REQ_RE.test(f)) ??
-      headFiles.find((f) => PY_PIPFILE_RE.test(f))!
-    missing.push({ ecosystem: 'python', manifestPath: first })
+      (hasPyToml && !hasPyTomlLock
+        ? headFiles.find((f) => PY_TOML_RE.test(f) && declaresDependencies(root, f))
+        : undefined) ??
+      (hasPyReq && !hasPyReqLock
+        ? headFiles.find((f) => PY_REQ_RE.test(f) && declaresDependencies(root, f))
+        : undefined) ??
+      (hasPipfile && !hasPipfileLock
+        ? headFiles.find((f) => PY_PIPFILE_RE.test(f) && declaresDependencies(root, f))
+        : undefined)
+    if (first) missing.push({ ecosystem: 'python', manifestPath: first })
   }
 
   // Per-ecosystem gate: only run the per-commit drift scan when a
@@ -205,4 +214,95 @@ export function probeGitDrift(
   // dirname kept imported for future per-dir workspace-scope checks.
   void dirname
   return result
+}
+
+/**
+ * Does this manifest declare at least one dependency? A file that cannot
+ * be read or parsed counts as yes, so a broken manifest never hides a
+ * finding.
+ */
+export function declaresDependencies(root: string, relPath: string): boolean {
+  let text: string
+  try {
+    text = readFileSync(join(root, relPath), 'utf8')
+  } catch {
+    return true
+  }
+  return manifestDeclaresDependencies(relPath, text)
+}
+
+export function manifestDeclaresDependencies(relPath: string, text: string): boolean {
+  if (NPM_MANIFEST_RE.test(relPath)) {
+    try {
+      const pkg = JSON.parse(text) as Record<string, unknown>
+      for (const key of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+        const block = pkg[key]
+        if (block && typeof block === 'object' && Object.keys(block).length > 0) return true
+      }
+      return false
+    } catch {
+      return true
+    }
+  }
+  if (PY_TOML_RE.test(relPath)) return pyprojectDeclaresDependencies(text)
+  if (PY_PIPFILE_RE.test(relPath)) {
+    return tomlSectionHasEntry(text, /^\[(?:packages|dev-packages)\]\s*$/)
+  }
+  if (PY_REQ_RE.test(relPath)) {
+    return text.split('\n').some((line) => {
+      const t = line.trim()
+      return t.length > 0 && !t.startsWith('#')
+    })
+  }
+  return true
+}
+
+function pyprojectDeclaresDependencies(text: string): boolean {
+  // PEP 621: dependencies = ["a", "b"], also inside optional-dependencies
+  // and dependency-groups tables. An array with a quoted entry is a yes.
+  const arrays = text.matchAll(/^\s*(?:dependencies|[A-Za-z0-9_.-]+)\s*=\s*\[([^\]]*)\]/gm)
+  let section = ''
+  const lines = text.split('\n')
+  const sectionAt: string[] = []
+  for (const line of lines) {
+    const m = /^\s*\[+([^\]]+)\]+\s*$/.exec(line)
+    if (m) section = m[1]!.trim()
+    sectionAt.push(section)
+  }
+  for (const m of arrays) {
+    const lineNo = text.slice(0, m.index).split('\n').length - 1
+    const where = sectionAt[lineNo] ?? ''
+    const key = /^\s*([A-Za-z0-9_.-]+)/.exec(m[0])![1]!
+    const isDependencyArray =
+      (where === 'project' && key === 'dependencies') ||
+      where === 'project.optional-dependencies' ||
+      where === 'dependency-groups'
+    if (isDependencyArray && /["']/.test(m[1]!)) return true
+  }
+  // Poetry: [tool.poetry.dependencies] and group tables, one key per package.
+  // The interpreter constraint `python = "..."` is no dependency.
+  return tomlSectionHasEntry(
+    text,
+    /^\[tool\.poetry\.(?:dependencies|dev-dependencies|group\.[^.\]]+\.dependencies)\]\s*$/,
+    (key) => key !== 'python',
+  )
+}
+
+function tomlSectionHasEntry(
+  text: string,
+  header: RegExp,
+  counts: (key: string) => boolean = () => true,
+): boolean {
+  let inside = false
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('[')) {
+      inside = header.test(line)
+      continue
+    }
+    if (!inside || line.length === 0 || line.startsWith('#')) continue
+    const m = /^["']?([A-Za-z0-9_.-]+)["']?\s*=/.exec(line)
+    if (m && counts(m[1]!)) return true
+  }
+  return false
 }
