@@ -115,6 +115,13 @@ export interface RemoteProbe {
   jwtAlgNone?: JwtAlgNoneProbeResult
   jwtAlgConfusion?: JwtAlgConfusionProbeResult
   rawErrors: string[]
+  /**
+   * Problems on the scanner's own side (for example a state directory it
+   * could not write). Kept apart from rawErrors on purpose: those are read
+   * as text the SERVER produced, and the scanner's own paths are not the
+   * server's disclosure.
+   */
+  localErrors?: string[]
 }
 
 /**
@@ -685,6 +692,13 @@ export interface StdioProbe {
   stderrSnippet?: string
   manifestDelta?: ManifestDelta
   rawErrors: string[]
+  /**
+   * Problems on the scanner's own side (for example a state directory it
+   * could not write). Kept apart from rawErrors on purpose: those are read
+   * as text the SERVER produced, and the scanner's own paths are not the
+   * server's disclosure.
+   */
+  localErrors?: string[]
 }
 
 /**
