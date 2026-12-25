@@ -487,7 +487,7 @@ export interface DirectoryProbe {
   }
   /**
    * Commits that edited a dependency manifest (package.json,
-   * pyproject.toml, requirements*.txt, setup.cfg, Pipfile) but did
+   * pyproject.toml, requirements*.txt, setup.cfg, Pipfile, Cargo.toml) but did
    * NOT touch the matching lockfile in the same commit. Reported by
    * SRC-DRIFT-001 as a supply-chain hygiene signal: a resolved
    * version can diverge between developer machines, CI runners and
@@ -502,7 +502,7 @@ export interface DirectoryProbe {
     committedAt: string
     authorEmail?: string
     manifestPath: string
-    manifestKind: 'npm' | 'python-req' | 'python-toml' | 'python-setup' | 'python-pipfile'
+    manifestKind: 'npm' | 'python-req' | 'python-toml' | 'python-setup' | 'python-pipfile' | 'cargo'
     expectedLockfile: string
     reason: 'manifest-without-lockfile-update'
   }>
@@ -514,7 +514,7 @@ export interface DirectoryProbe {
    * commit drift. Empty when every manifest has a matching lockfile.
    */
   manifestLockfileMissing?: Array<{
-    ecosystem: 'npm' | 'python'
+    ecosystem: 'npm' | 'python' | 'cargo'
     manifestPath: string
   }>
   envVarsUsed: string[]

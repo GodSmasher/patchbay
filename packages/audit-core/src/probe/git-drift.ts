@@ -20,6 +20,7 @@ import type { DirectoryProbe } from '../types'
  *     package.json         changed without package-lock.json / pnpm-lock.yaml / yarn.lock / bun.lock in the same commit
  *     pyproject.toml       changed without poetry.lock / uv.lock / pdm.lock
  *     requirements*.txt    changed without constraints.txt
+ *     Cargo.toml           changed without Cargo.lock
  *
  *   also detects (`manifestLockfileMissing`):
  *     a manifest exists in HEAD but the repo has no lockfile for its
@@ -42,11 +43,13 @@ const PY_REQ_LOCK_RE = /(^|\/)constraints\.txt$/
 const PY_SETUP_RE = /(^|\/)setup\.cfg$/
 const PY_PIPFILE_RE = /(^|\/)Pipfile$/
 const PY_PIPFILE_LOCK_RE = /(^|\/)Pipfile\.lock$/
+const CARGO_MANIFEST_RE = /(^|\/)Cargo\.toml$/
+const CARGO_LOCK_RE = /(^|\/)Cargo\.lock$/
 
 interface Pair {
   manifest: RegExp
   lock: RegExp
-  kind: 'npm' | 'python-req' | 'python-toml' | 'python-setup' | 'python-pipfile'
+  kind: 'npm' | 'python-req' | 'python-toml' | 'python-setup' | 'python-pipfile' | 'cargo'
   /** Representative lockfile name to point the user at in the finding. */
   canonicalLock: string
 }
@@ -56,6 +59,7 @@ const PAIRS: Pair[] = [
   { manifest: PY_TOML_RE, lock: PY_TOML_LOCK_RE, kind: 'python-toml', canonicalLock: 'poetry.lock | uv.lock | pdm.lock' },
   { manifest: PY_REQ_RE, lock: PY_REQ_LOCK_RE, kind: 'python-req', canonicalLock: 'constraints.txt' },
   { manifest: PY_PIPFILE_RE, lock: PY_PIPFILE_LOCK_RE, kind: 'python-pipfile', canonicalLock: 'Pipfile.lock' },
+  { manifest: CARGO_MANIFEST_RE, lock: CARGO_LOCK_RE, kind: 'cargo', canonicalLock: 'Cargo.lock' },
   // setup.cfg has no standard lockfile companion — a change to it on its
   // own isn't drift, it's just a config edit. We include the kind so the
   // check can still emit an info-level entry if a repo ships setup.cfg
@@ -103,6 +107,8 @@ export function probeGitDrift(
   const hasPyReqLock = headFiles.some((f) => PY_REQ_LOCK_RE.test(f))
   const hasPipfile = headFiles.some((f) => PY_PIPFILE_RE.test(f))
   const hasPipfileLock = headFiles.some((f) => PY_PIPFILE_LOCK_RE.test(f))
+  const hasCargoManifest = headFiles.some((f) => CARGO_MANIFEST_RE.test(f))
+  const hasCargoLock = headFiles.some((f) => CARGO_LOCK_RE.test(f))
 
   const missing: NonNullable<DirectoryProbe['manifestLockfileMissing']> = []
   // Report missing lockfile once per ecosystem, named after the first
@@ -128,6 +134,17 @@ export function probeGitDrift(
         : undefined)
     if (first) missing.push({ ecosystem: 'python', manifestPath: first })
   }
+  if (hasCargoManifest && !hasCargoLock) {
+    // Cargo's own guidance splits by crate kind: a library should not
+    // commit Cargo.lock (downstream resolves its own), a binary should,
+    // so the resolved set that ships is the one that was reviewed. Only
+    // a binary crate ([[bin]] or src/main.rs) with dependencies is a
+    // finding here.
+    const first = headFiles.find(
+      (f) => CARGO_MANIFEST_RE.test(f) && declaresDependencies(root, f) && isBinaryCrate(root, f, headFiles),
+    )
+    if (first) missing.push({ ecosystem: 'cargo', manifestPath: first })
+  }
 
   // Per-ecosystem gate: only run the per-commit drift scan when a
   // lockfile exists at HEAD. A project that chose not to track resolved
@@ -138,6 +155,7 @@ export function probeGitDrift(
   if (hasPyToml && hasPyTomlLock) activePairs.push(PAIRS[1]!)
   if (hasPyReq && hasPyReqLock) activePairs.push(PAIRS[2]!)
   if (hasPipfile && hasPipfileLock) activePairs.push(PAIRS[3]!)
+  if (hasCargoManifest && hasCargoLock) activePairs.push(PAIRS[4]!)
 
   if (activePairs.length === 0) {
     return missing.length > 0 ? { manifestLockfileMissing: missing } : {}
@@ -248,6 +266,7 @@ export function manifestDeclaresDependencies(relPath: string, text: string): boo
   if (PY_PIPFILE_RE.test(relPath)) {
     return tomlSectionHasEntry(text, /^\[(?:packages|dev-packages)\]\s*$/)
   }
+  if (CARGO_MANIFEST_RE.test(relPath)) return cargoDeclaresDependencies(text)
   if (PY_REQ_RE.test(relPath)) {
     return text.split('\n').some((line) => {
       const t = line.trim()
@@ -305,4 +324,34 @@ function tomlSectionHasEntry(
     if (m && counts(m[1]!)) return true
   }
   return false
+}
+
+function cargoDeclaresDependencies(text: string): boolean {
+  // [dependencies] / [dev-dependencies] / [build-dependencies], the
+  // target-specific [target.'cfg(...)'.dependencies] form, workspace
+  // inheritance tables, and the [dependencies.<name>] sub-table form.
+  // An empty [dependencies] table declares nothing, same rule as an
+  // empty package.json dependencies block.
+  return tomlSectionHasEntry(
+    text,
+    /^\[(?:(?:dev-|build-)?dependencies(?:\.[^\]]+)?|target\..+\.(?:dev-|build-)?dependencies(?:\.[^\]]+)?|workspace\.dependencies(?:\.[^\]]+)?)\]\s*$/,
+  )
+}
+
+/**
+ * Does this Cargo.toml build a binary? Either it says so ([[bin]]) or
+ * the conventional src/main.rs sits next to it at HEAD. A library-only
+ * crate is not expected to commit Cargo.lock.
+ */
+export function isBinaryCrate(root: string, relPath: string, headFiles: string[]): boolean {
+  const dir = posix.dirname(relPath.replace(/\\/g, '/'))
+  const mainRs = dir === '.' ? 'src/main.rs' : `${dir}/src/main.rs`
+  if (headFiles.includes(mainRs)) return true
+  try {
+    const text = readFileSync(join(root, relPath), 'utf8')
+    return /^\s*\[\[bin\]\]\s*$/m.test(text)
+  } catch {
+    // Unreadable manifest: do not invent a binary, so no finding.
+    return false
+  }
 }
