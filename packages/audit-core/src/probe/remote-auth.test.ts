@@ -247,3 +247,28 @@ describe('probeRemote with authHeader (non-Bearer schemes)', () => {
     expect(snap.remote?.userAuthHeaderUsed).toBe(true)
   })
 })
+
+describe('probeRemote: authwall with an empty body', () => {
+  const answer = (status: number, headers: Record<string, string>, body = ''): typeof fetch =>
+    (async () => new Response(body, { status, headers })) as typeof fetch
+
+  it('counts a 401 that challenges for a bearer token as an MCP server behind auth', async () => {
+    const snap = await probeRemote('https://mcp.example.com/mcp', {
+      fetchImpl: answer(401, { 'www-authenticate': 'Bearer realm="OAuth", resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"' }),
+    })
+    expect(snap.remote?.reachable).toBe(true)
+    expect(snap.remote?.authRequired).toBe(true)
+  })
+
+  it('still ignores a 403 block page without a challenge', async () => {
+    const snap = await probeRemote('https://mcp.example.com/mcp', {
+      fetchImpl: answer(403, { 'content-type': 'text/html' }, '<html>blocked</html>'),
+    })
+    expect(snap.remote?.reachable).toBe(false)
+  })
+
+  it('still ignores an empty 401 without a challenge', async () => {
+    const snap = await probeRemote('https://mcp.example.com/mcp', { fetchImpl: answer(401, {}) })
+    expect(snap.remote?.reachable).toBe(false)
+  })
+})
