@@ -1,5 +1,16 @@
 # @patchbay-nebius/audit-core
 
+## 0.16.2 (2026-12-25)
+
+### Fixed
+- **DISCLOSURE-001 reported the scanner's own path as the server's leak.**
+  When the scanner could not write its state directory (read-only file
+  system, as on serverless hosts), the error text with its own home path
+  went into the probe's `rawErrors`, and DISCLOSURE-001 read it as output
+  of the scanned server. Such errors now go to `localErrors`, which no
+  check reads. Affected every scan from a read-only host of a server that
+  lists tools.
+
 ## 0.16.1 (2026-12-25)
 
 ### Fixed
