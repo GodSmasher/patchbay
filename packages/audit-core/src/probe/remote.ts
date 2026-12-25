@@ -653,7 +653,9 @@ export async function probeRemote(url: string, opts: RemoteProbeOptions = {}): P
         store.save({ ...pinned, lastSeen: now.toISOString() })
       }
     } catch (e) {
-      errors.push(`manifest store: ${(e as Error).message}`)
+      // The scanner's own filesystem, not the server: must not land in rawErrors,
+      // where DISCLOSURE-001 would read our path as the server's leak.
+      ;(probe.localErrors ??= []).push(`manifest store: ${(e as Error).message}`)
     }
   }
 

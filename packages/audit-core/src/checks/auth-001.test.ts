@@ -327,4 +327,42 @@ describe('AUTH-001', () => {
     const r = auth001.run(snap({ url: 'https://x', tools: [{ name: 'delete_user' }, { name: 'send_payment' }] }))
     expect(r[0]!.severity).toBe('critical')
   })
+
+  describe('says only what was observed when no OAuth is advertised', () => {
+    const tools = [{ name: 'delete_user' }, { name: 'send_payment' }]
+
+    it('does not claim "no authentication required" when no tool was called', () => {
+      const r = auth001.run(snap({ url: 'https://x', tools }))
+      expect(r[0]!.title).not.toMatch(/No authentication required/)
+      expect(r[0]!.title).toMatch(/Tool list is open/)
+      expect(r[0]!.title).toMatch(/calls not tested/)
+      expect(r[0]!.evidence).toMatch(/No tool was called/)
+      expect(r[0]!.fix).toMatch(/already rejects requests without a key or token/)
+    })
+
+    it('uses the same wording for scaffolding-shaped tools', () => {
+      const r = auth001.run(snap({ url: 'https://x', tools: [{ name: 'execute_sql' }] }))
+      expect(r[0]!.severity).toBe('high')
+      expect(r[0]!.title).not.toMatch(/No authentication required/)
+      expect(r[0]!.evidence).toMatch(/does not show whether tools\/call asks for a credential/)
+    })
+
+    it('claims "no authentication required" once a call without credentials returned a result', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'ok' as const, content: [{ type: 'text', text: '[]' }] } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', tools: probed }))
+      expect(r[0]!.severity).toBe('critical')
+      expect(r[0]!.title).toBe('No authentication required (server has write tools)')
+      expect(r[0]!.fix).toMatch(/^Require OAuth 2\.1/)
+    })
+
+    it('says the attempt was inconclusive when a call failed for another reason', () => {
+      const probed = tools.map((t, i) => i === 0
+        ? { ...t, callProbe: { attempted: true, outcome: 'error' as const, reason: 'HTTP 429 Too Many Requests' } }
+        : t)
+      const r = auth001.run(snap({ url: 'https://x', tools: probed }))
+      expect(r[0]!.evidence).toMatch(/failed for a reason unrelated to authentication/)
+    })
+  })
 })

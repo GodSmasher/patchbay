@@ -195,18 +195,30 @@ export const auth001: Check = {
         },
       ]
     }
-    const verified = callEvidence === 'succeeded'
+    // Say only what was observed. "No authentication required" is a claim
+    // about tools/call, and it is established only when a call without
+    // credentials came back with a result. Otherwise the finding is that the
+    // catalog is open and nothing the server publishes points to a credential.
+    const callSucceeded = callEvidence === 'succeeded'
+    const verified = callSucceeded
       ? ' A tool call without credentials returned a result.'
-      : ''
+      : callEvidence === 'inconclusive'
+        ? ' The server publishes no OAuth metadata. Tool calls without credentials were attempted but failed for a reason unrelated to authentication, so this scan does not show whether tools/call asks for a credential such as an API key.'
+        : ' The server publishes no OAuth metadata. No tool was called, so this scan does not show whether tools/call asks for a credential such as an API key.'
+    const ifAlreadyGated = callSucceeded
+      ? ''
+      : 'If tools/call already rejects requests without a key or token, ask for the same credential on initialize and tools/list, or declare the open catalog in /.well-known/oauth-protected-resource; either one settles this finding. Otherwise: '
     if (!heavy) {
       return [
         {
           id: 'AUTH-001',
           severity: 'high',
           confidence: 'medium',
-          title: 'No authentication required (scaffolding/ambiguous-mutation tools)',
+          title: callSucceeded
+            ? 'No authentication required (scaffolding/ambiguous-mutation tools)'
+            : 'Tool list is open and no authentication is advertised (scaffolding/ambiguous-mutation tools, calls not tested)',
           evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Only scaffolding-shaped mutations detected (start_/run_/execute_/init_/…): ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}. Scanner cannot prove these alter third-party state without issuing a destructive call.${verified}`,
-          fix: 'If these tools genuinely mutate state (local disk, remote service, user data), require OAuth 2.1 bearer tokens. If they are read-only / client-local dev helpers, document the no-auth posture via /.well-known/ai-catalog.json.',
+          fix: `${ifAlreadyGated}${callSucceeded ? 'If' : 'if'} these tools genuinely mutate state (local disk, remote service, user data), require OAuth 2.1 bearer tokens. If they are read-only / client-local dev helpers, document the no-auth posture via /.well-known/ai-catalog.json.`,
           docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
           autofixTemplate: 'oauth21',
         },
@@ -218,9 +230,11 @@ export const auth001: Check = {
         id: 'AUTH-001',
         severity: 'critical',
         confidence: 'high',
-        title: 'No authentication required (server has write tools)',
+        title: callSucceeded
+          ? 'No authentication required (server has write tools)'
+          : 'Tool list is open and no authentication is advertised (server has write tools, calls not tested)',
         evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. Heavy-write tool(s) detected: ${writeTools.join(', ')}${r.tools.length > 5 ? ', …' : ''}.${verified}`,
-        fix: 'Require OAuth 2.1 bearer tokens. Serve /.well-known/oauth-protected-resource and reject unauthenticated requests on initialize and tools/* endpoints.',
+        fix: `${ifAlreadyGated}${callSucceeded ? 'Require' : 'require'} OAuth 2.1 bearer tokens. Serve /.well-known/oauth-protected-resource and reject unauthenticated requests on initialize and tools/* endpoints.`,
         docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
         autofixTemplate: 'oauth21',
       },

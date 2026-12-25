@@ -1,5 +1,40 @@
 # @patchbay-nebius/audit-core
 
+## 0.16.3 (2026-12-25)
+
+### Fixed
+- **SRC-DRIFT-001 asked for a lockfile where there was nothing to lock.**
+  "No lockfile" fired for any `package.json`, `pyproject.toml`,
+  requirements file or Pipfile without a lockfile next to it, also when
+  the manifest declared no dependency at all (a `package.json` holding
+  only scripts, a `pyproject.toml` holding only tool configuration). The
+  probe now reads the manifest and reports only one that declares at
+  least one dependency, and it names that manifest instead of the first
+  one in the tree. A manifest that cannot be read or parsed still counts.
+
+### Changed
+- **AUTH-001 says what was observed.** When the tool list answers without
+  credentials, the server publishes no OAuth metadata and no tool was
+  called, the finding was titled "No authentication required". That is a
+  claim about `tools/call` the scan had not tested: a server can list its
+  tools openly and still ask for an API key on every call. Title,
+  evidence and fix now say that the tool list is open, that no
+  authentication is advertised and that calls were not tested, and the
+  fix names the two ways to settle it. "No authentication required" is
+  kept for the case where a call without credentials returned a result.
+  Severities are unchanged.
+
+## 0.16.2 (2026-12-25)
+
+### Fixed
+- **DISCLOSURE-001 reported the scanner's own path as the server's leak.**
+  When the scanner could not write its state directory (read-only file
+  system, as on serverless hosts), the error text with its own home path
+  went into the probe's `rawErrors`, and DISCLOSURE-001 read it as output
+  of the scanned server. Such errors now go to `localErrors`, which no
+  check reads. Affected every scan from a read-only host of a server that
+  lists tools.
+
 ## 0.16.1 (2026-12-25)
 
 ### Fixed
