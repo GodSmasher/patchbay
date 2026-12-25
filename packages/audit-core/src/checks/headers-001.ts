@@ -135,10 +135,17 @@ export const headers001: Check = {
     // Grade-FP review Dec 2026: 21 of 24 D grades in cohort-100 were driven
     // by browser-security sub-findings on application/json responses.
     const ct = (h['content-type'] ?? '').toLowerCase()
+    // A bearer challenge with no content type is the bare authwall answer
+    // of the MCP authorization spec: 401, empty body, `WWW-Authenticate:
+    // Bearer ...`. There is no body a browser could render, so it is as
+    // API-only as a JSON response. Without this, a server that answers by
+    // the book was graded like an HTML page (mcp.linear.app: A to C).
+    const bareAuthChallenge = ct === '' && /^\s*bearer\b/i.test(h['www-authenticate'] ?? '')
     const isApiOnly =
-      ct !== '' &&
-      !ct.includes('text/html') &&
-      !ct.includes('application/xhtml+xml')
+      bareAuthChallenge ||
+      (ct !== '' &&
+        !ct.includes('text/html') &&
+        !ct.includes('application/xhtml+xml'))
 
     const findings: SubFinding[] = []
 
