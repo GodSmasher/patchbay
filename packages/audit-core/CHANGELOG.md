@@ -1,5 +1,20 @@
 # @patchbay-nebius/audit-core
 
+## Unreleased
+
+### Changed
+- **IDENTITY-001 reports the metadata observation at info severity.**
+  The check fired medium with high confidence and claimed that an
+  authorization server without `urn:ietf:params:oauth:grant-type:token-exchange`
+  in `grant_types_supported` could not attribute `tools/call` to an end
+  user. Metadata shows only which grants the server lists, not whether
+  token exchange is implemented or needed. The finding is now info with
+  low confidence, and its title, evidence, fix, docs entry and enriched
+  finding metadata state only that the metadata does not list token
+  exchange. Firing behaviour is unchanged: silent when metadata is absent
+  or the grant is listed. A higher tier that requires evidence of
+  shared-agent delegation is a separate follow-up.
+
 ## 0.16.3 (2026-12-25)
 
 ### Fixed

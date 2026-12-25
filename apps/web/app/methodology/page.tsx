@@ -158,8 +158,8 @@ const CHECK_MATRIX: CheckRow[] = [
   {
     check: 'IDENTITY-001',
     category: 'OAuth',
-    primarySource: 'RFC 8693 §1.4 token exchange flow',
-    confidence: 'MEDIUM',
+    primarySource: 'RFC 8693 §1.4 token exchange flow + RFC 8414 §2 grant_types_supported',
+    confidence: 'CONTEXTUAL',
   },
   {
     check: 'IDENTITY-002',
