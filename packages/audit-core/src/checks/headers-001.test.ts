@@ -348,3 +348,13 @@ describe('HEADERS-001 content-type gate (API-only responses)', () => {
     expect(findings.map((f) => f.id)).toContain('HEADERS-001.1')
   })
 })
+
+describe('HEADERS-001: bare authwall answer', () => {
+  it('does not judge browser headers on a 401 with a bearer challenge and no body', () => {
+    const out = run({ 'www-authenticate': 'Bearer realm="OAuth", resource_metadata="https://x/.well-known/oauth-protected-resource"' })
+    expect(ids(out).filter((id) => ['HEADERS-001.1', 'HEADERS-001.3', 'HEADERS-001.5'].includes(id))).toEqual([])
+  })
+  it('still judges them when there is neither a content type nor a challenge', () => {
+    expect(ids(run({}))).toEqual(expect.arrayContaining(['HEADERS-001.1', 'HEADERS-001.3', 'HEADERS-001.5']))
+  })
+})

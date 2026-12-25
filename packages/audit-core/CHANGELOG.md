@@ -1,5 +1,20 @@
 # @patchbay-nebius/audit-core
 
+## 0.16.1 (2026-12-25)
+
+### Fixed
+- **Probe: servers behind standard OAuth were reported as not reachable.**
+  A 401/403 only counted as an MCP authwall when its body looked like
+  JSON-RPC. Servers that answer as the MCP authorization spec describes
+  (empty body, `WWW-Authenticate: Bearer ... resource_metadata=...`) were
+  dropped, mcp.linear.app among them. A bearer challenge now counts as
+  well; block pages without one are still ignored.
+- **HEADERS-001: no browser-header findings on a bare authwall answer.**
+  A 401 with a bearer challenge and no content type was graded like an
+  HTML page (missing HSTS, X-Frame-Options, nosniff), which took a server
+  that answers by the book from A to C. It is now treated as API-only,
+  like a JSON response.
+
 ## 0.5.1 (2026-11-10)
 
 0.5.0 was staged on npm but never published (a prior publish attempt
