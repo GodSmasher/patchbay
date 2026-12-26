@@ -34,7 +34,7 @@ import { z } from 'zod'
 loadRepoEnv()
 
 const { loadConfig, missingLiveKeys, scanRepo, startResearch, startRun, startVerify } = await import('@patchbay-nebius/agent')
-const { auditTarget, letterGrade, score: scoreFn } = await import('@patchbay-nebius/audit-core')
+const { auditTarget, letterGrade, scoreReport: scoreFn } = await import('@patchbay-nebius/audit-core')
 type GeneratedFile = import('@patchbay-nebius/agent').GeneratedFile
 type Opportunity = import('@patchbay-nebius/agent').Opportunity
 type RunEvent = import('@patchbay-nebius/agent').RunEvent
@@ -281,7 +281,7 @@ registerTool(
         probeDcrLoopback,
         probeHeadlessOauth,
       })
-      const num = scoreFn(report.summary)
+      const num = scoreFn(report)
       const grade = letterGrade(num)
       const bySev = (['critical', 'high', 'medium', 'low', 'info'] as const)
         .map((s) => `${report.summary[s]} ${s}`)

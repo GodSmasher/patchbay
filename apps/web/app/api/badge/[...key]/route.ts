@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { gradeColor, letterGrade, score, type LetterGrade } from '@patchbay-nebius/audit-core'
+import { gradeColor, letterGrade, scoreReport, type LetterGrade, type Severity } from '@patchbay-nebius/audit-core'
 import { loadLatestForTarget } from '@/lib/report-store'
 
 export const runtime = 'nodejs'
@@ -17,7 +17,8 @@ export const dynamic = 'force-dynamic'
  * badge so authors can embed the markdown now and it fills in after the
  * first --publish.
  */
-export async function GET(_req: Request, { params }: { params: { key: string[] } }): Promise<Response> {
+export async function GET(_req: Request, props: { params: Promise<{ key: string[] }> }): Promise<Response> {
+  const params = await props.params;
   const raw = (params.key ?? []).join('/')
   const target = decodeURIComponent(raw.replace(/\.svg$/, ''))
 
@@ -30,10 +31,13 @@ export async function GET(_req: Request, { params }: { params: { key: string[] }
   // snapshot.remote.reachable. Without that flag (or when it's false)
   // the badge falls back to "no scan yet" rather than displaying a
   // misleading grade.
-  const body = entry?.body as { snapshot?: { remote?: { reachable?: boolean } } } | undefined
+  const body = entry?.body as {
+    snapshot?: { remote?: { reachable?: boolean } }
+    findings?: Array<{ id: string; severity: Severity }>
+  } | undefined
   const reachable = Boolean(body?.snapshot?.remote?.reachable)
   if (entry && reachable) {
-    numScore = score(entry.summary as Record<import('@patchbay-nebius/audit-core').Severity, number>)
+    numScore = scoreReport({ summary: entry.summary as Record<Severity, number>, findings: body?.findings })
     grade = letterGrade(numScore)
   }
 
@@ -86,5 +90,5 @@ function escapeXml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
+    .replace(/'/g, '&apos;');
 }

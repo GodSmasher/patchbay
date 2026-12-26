@@ -31,6 +31,7 @@ import { DepthPassWeek48 } from './posts/depth-pass-week-48'
 import { StateOfMcpSecurityNovember2026 } from './posts/state-of-mcp-security-november-2026'
 import { Headers001DepthUpgrade } from './posts/headers-001-depth-upgrade'
 import { UnauthWriteToolsBreakdown } from './posts/unauth-write-tools-breakdown'
+import type { JSX } from 'react'
 
 export function generateStaticParams() {
   const tsxSlugs = POSTS.map((p) => p.slug)
@@ -40,7 +41,8 @@ export function generateStaticParams() {
   return [...all].map((slug) => ({ slug }))
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const mdx = loadContentEntry('blog', params.slug, process.env.NODE_ENV !== 'production')
   if (mdx) {
     const url = mdx.frontmatter.canonical ?? `/blog/${mdx.slug}`
@@ -103,7 +105,8 @@ const BODIES: Record<string, () => JSX.Element> = {
   'state-of-mcp-auth-nov-2026': StateOfMcpAuthNov2026,
 }
 
-export default function BlogPost({ params }: { params: { slug: string } }) {
+export default async function BlogPost(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   // MDX wins when both exist for the same slug — it's the future shape
   // for blog posts and lets a migration land post-by-post.
   const mdx = loadContentEntry('blog', params.slug, process.env.NODE_ENV !== 'production')

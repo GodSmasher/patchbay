@@ -30,6 +30,8 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { hasWriteTools } from '../packages/audit-core/src/checks/tool-shapes.ts'
+import { letterGrade, score as scoreFromCounts, scoredCounts } from '../packages/audit-core/src/lib/score.ts'
 
 type Grade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F'
 const GRADES: Grade[] = ['A+', 'A', 'B', 'C', 'D', 'F']
@@ -46,7 +48,13 @@ interface RawResult {
   grade?: Grade | 'unknown'
   summary?: { critical: number; high: number; medium: number; low: number; info: number }
   findings: Finding[]
-  remote?: { reachable?: boolean; authRequired?: boolean; toolCount?: number; transport?: string }
+  remote?: {
+    reachable?: boolean
+    authRequired?: boolean
+    toolCount?: number
+    transport?: string
+    tools?: Array<{ name: string }>
+  }
 }
 
 interface RawCombined {
@@ -200,7 +208,12 @@ interface LeaderboardEntry {
   score: number
   grade: LbGrade
   findings: { critical: number; high: number; medium: number; low: number; info: number }
+  /** Counts after the once-per-check rule; the score is computed from these. */
+  scored: { critical: number; high: number; medium: number; low: number; info: number }
   topFindingIds: string[]
+  /** What kind of surface the scan saw; the leaderboard groups by this. */
+  kind: 'auth-required' | 'open-write' | 'open-read'
+  toolCount?: number
   reachable: true
   category: 'oauth-protected' | 'public-by-design' | 'internal' | 'unreachable'
   lastScanned: string
@@ -217,15 +230,27 @@ function toEntry(r: RawResult): LeaderboardEntry {
     .sort((a, b) => (SEV_WEIGHT[b.severity] ?? 0) - (SEV_WEIGHT[a.severity] ?? 0))
     .slice(0, 5)
     .map((f) => f.id)
+  // Once per check id, at its most severe finding (audit-core 0.17.0). The
+  // website recomputes score and grade from `scored`, so it has to be here.
+  const scored = scoredCounts(r.findings)
+  const tools = r.remote?.tools ?? []
+  const kind: LeaderboardEntry['kind'] = r.remote?.authRequired
+    ? 'auth-required'
+    : hasWriteTools(tools)
+      ? 'open-write'
+      : 'open-read'
   const category = r.remote?.authRequired ? 'oauth-protected' : (sum.critical + sum.high > 0 ? 'public-by-design' : 'public-by-design')
   return {
     slug: slugForUrl(r.url),
     host,
     url: r.url,
-    score: r.score ?? 0,
-    grade: mapGrade(r.grade as Grade),
+    score: scoreFromCounts(scored),
+    grade: mapGrade(letterGrade(scoreFromCounts(scored))),
     findings: sum,
+    scored,
     topFindingIds,
+    kind,
+    toolCount: r.remote?.toolCount ?? tools.length,
     reachable: true,
     category,
     lastScanned: capturedAt,

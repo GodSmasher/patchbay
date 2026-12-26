@@ -27,11 +27,12 @@ const FAQ: { q: string; a: string }[] = [
   },
 ]
 
-export default async function EarlyAccessPage({
-  searchParams,
-}: {
-  searchParams: { ref?: string; url?: string }
-}) {
+export default async function EarlyAccessPage(
+  props: {
+    searchParams: Promise<{ ref?: string; url?: string }>
+  }
+) {
+  const searchParams = await props.searchParams;
   const claimed = await claimedCount()
   const initial = {
     claimed: Math.min(claimed, FOUNDING_LIMIT),

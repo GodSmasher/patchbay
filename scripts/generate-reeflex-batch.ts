@@ -23,7 +23,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { auditTarget, letterGrade, overallGrade, score as computeScore } from '@patchbay-nebius/audit-core'
+import { auditTarget, letterGrade, overallGrade, scoreReport as computeScore } from '@patchbay-nebius/audit-core'
 import type { AuditReport, Finding, Severity } from '@patchbay-nebius/audit-core'
 
 interface LeaderboardEntry {
@@ -156,8 +156,8 @@ function toRow(
   cohortId: string,
 ): ReeflexRow {
   const remote = report.snapshot.remote
-  const overall = overallGrade(report.snapshot, report.summary)
-  const numericScore = computeScore(report.summary)
+  const overall = overallGrade(report.snapshot, report.summary, report.findings)
+  const numericScore = computeScore(report)
   const grade = overall === 'unknown' ? 'unknown' : letterGrade(numericScore)
   return {
     finding_id: finding.id,

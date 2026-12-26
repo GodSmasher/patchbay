@@ -53,6 +53,7 @@ function readStaticEntry(slug: string): LeaderboardEntry | null {
  */
 
 export type LeaderboardGrade = 'A' | 'B' | 'C' | 'D' | 'F'
+export type LeaderboardKind = 'auth-required' | 'open-write' | 'open-read'
 export type LeaderboardCategory = 'oauth-protected' | 'public-by-design' | 'internal' | 'unreachable'
 export type LeaderboardScanSource =
   | 'live-metadata+source'
@@ -96,7 +97,24 @@ export interface LeaderboardEntry {
   score: number
   grade: LeaderboardGrade
   findings: LeaderboardFindingCounts
+  /**
+   * Counts after the once-per-check rule (audit-core 0.17.0): each check id
+   * counted once, at its most severe finding. The score is computed from
+   * these. `findings` keeps the raw counts for display. Optional so
+   * snapshots from before 0.17.0 still render; they are scored from
+   * `findings` as before.
+   */
+  scored?: LeaderboardFindingCounts
   topFindingIds: string[]
+  /**
+   * What the scan saw of the server's surface, written by the sweep since
+   * 2026-12-26: the tool list needs credentials, or it is open and lists
+   * write tools, or it is open and lists none. The leaderboard groups by
+   * this. Absent on older snapshots.
+   */
+  kind?: LeaderboardKind
+  /** Number of tools the server listed, when the list was readable. */
+  toolCount?: number
   /**
    * Per-verification-tier breakdown of this entry's findings. Introduced
    * with Schema v2 so the F / D / C grade on the leaderboard card can be

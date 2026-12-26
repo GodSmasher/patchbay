@@ -33,7 +33,8 @@ function reportDate(report: WeeklyReport): string {
   return `${report.year}-W${String(report.week).padStart(2, '0')}`
 }
 
-export async function generateMetadata({ params }: { params: { week: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ week: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const report = getWeeklyReport(params.week)
   if (!report) return { title: 'Not found' }
   const url = `/blog/weekly/${report.slug}`
@@ -47,7 +48,8 @@ export async function generateMetadata({ params }: { params: { week: string } })
   }
 }
 
-export default function WeeklyReportPage({ params }: { params: { week: string } }) {
+export default async function WeeklyReportPage(props: { params: Promise<{ week: string }> }) {
+  const params = await props.params;
   const { report, markdown } = loadOrNotFound(params.week)
 
   // Trusted content: the markdown is produced by our own

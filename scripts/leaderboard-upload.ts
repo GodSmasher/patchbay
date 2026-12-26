@@ -17,7 +17,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { letterGrade, score as scoreFn } from '@patchbay-nebius/audit-core'
+import { letterGrade, score as scoreFn, scoredCounts } from '@patchbay-nebius/audit-core'
 import type { Severity } from '@patchbay-nebius/audit-core'
 import {
   slugForHost,
@@ -71,7 +71,8 @@ const entries: LeaderboardEntry[] = (sweep.results ?? []).map((r) => {
   // evaluated. Flagging them as grade A / score 100 would be misleading,
   // so we explicitly mark them as unscored (grade F, score 0) and the
   // UI pulls them into a separate "not scored" section.
-  const num = reachable ? scoreFn(counts) : 0
+  const scored = scoredCounts(r.findings ?? [])
+  const num = reachable ? scoreFn(scored) : 0
   const grade = reachable ? normaliseGrade(letterGrade(num)) : 'F'
   let host = r.url
   try { host = new URL(r.url).host } catch { /* keep raw */ }
@@ -86,6 +87,7 @@ const entries: LeaderboardEntry[] = (sweep.results ?? []).map((r) => {
     score: num,
     grade,
     findings: counts,
+    scored,
     topFindingIds,
     reachable,
     category: categoriseResult(r),

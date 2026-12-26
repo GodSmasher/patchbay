@@ -2,10 +2,10 @@ import type { Severity, TargetSnapshot } from '../types'
 
 /**
  * Patchbay score: 0-100, higher is better. Used for the public report
- * badge (A+ down to F). Pure function over the summary counts so both
- * the CLI output and the web badge agree on the number.
+ * badge (A+ down to F). Pure functions, so the CLI output, the web badge
+ * and the registry sweep agree on the number.
  *
- * Weights (per-finding deductions from 100):
+ * Weights (deductions from 100):
  *   critical  -30
  *   high      -15
  *   medium     -5
@@ -13,8 +13,14 @@ import type { Severity, TargetSnapshot } from '../types'
  *   info        0  (info findings do not reduce the score; they are
  *                   contextual, not problems)
  *
- * Floors at 0. One critical finding ~ A score of 70, two ~ 40, three ~ 10.
- * One medium or a handful of lows barely dent the grade.
+ * Each check id is charged once, at its most severe finding
+ * (`scoreFindings`). Before 0.17.0 every finding was charged, so one
+ * poisoned tool description that matched a high and a medium pattern of
+ * the same check cost 20 points, and a server with fourteen shadowed tool
+ * names cost 70 for what is one problem. The report still lists and
+ * counts every finding; only the score stops stacking them.
+ *
+ * Floors at 0.
  */
 export const WEIGHTS: Record<Severity, number> = {
   critical: 30,
@@ -24,6 +30,58 @@ export const WEIGHTS: Record<Severity, number> = {
   info: 0,
 }
 
+const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
+
+/**
+ * Score from the findings themselves: each check id counts once, at its
+ * most severe finding. This is the score to show and store.
+ */
+export function scoreFindings(findings: ReadonlyArray<{ id: string; severity: Severity }>): number {
+  const worst = new Map<string, Severity>()
+  for (const f of findings) {
+    const cur = worst.get(f.id)
+    if (!cur || SEVERITY_ORDER.indexOf(f.severity) < SEVERITY_ORDER.indexOf(cur)) worst.set(f.id, f.severity)
+  }
+  let penalty = 0
+  for (const sev of worst.values()) penalty += WEIGHTS[sev]
+  return Math.max(0, 100 - penalty)
+}
+
+/**
+ * Counts per severity after the once-per-check rule: every check id is
+ * counted once, at its most severe finding. `score(scoredCounts(f))`
+ * equals `scoreFindings(f)`. Stored next to the raw counts on leaderboard
+ * rows, which keep no finding ids.
+ */
+export function scoredCounts(
+  findings: ReadonlyArray<{ id: string; severity: Severity }>,
+): Record<Severity, number> {
+  const worst = new Map<string, Severity>()
+  for (const f of findings) {
+    const cur = worst.get(f.id)
+    if (!cur || SEVERITY_ORDER.indexOf(f.severity) < SEVERITY_ORDER.indexOf(cur)) worst.set(f.id, f.severity)
+  }
+  const counts: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
+  for (const sev of worst.values()) counts[sev] += 1
+  return counts
+}
+
+/**
+ * Score for a report. Uses the findings when the report carries them and
+ * falls back to the summary counts for stored rows that only kept counts.
+ */
+export function scoreReport(report: {
+  summary: Record<Severity, number>
+  findings?: ReadonlyArray<{ id: string; severity: Severity }>
+}): number {
+  return Array.isArray(report.findings) ? scoreFindings(report.findings) : score(report.summary)
+}
+
+/**
+ * Score from summary counts alone. Charges every finding, because counts
+ * do not say which check a finding belongs to. Only for rows stored
+ * without their findings; everything else uses `scoreFindings`.
+ */
 export function score(summary: Record<Severity, number>): number {
   const penalty =
     summary.critical * WEIGHTS.critical +
@@ -83,9 +141,13 @@ export function isUnknownReachability(snapshot: TargetSnapshot): boolean {
  * ingest paths should write 'unknown' into their own representation
  * and translate when the LeaderboardGrade union is widened.
  */
-export function overallGrade(snapshot: TargetSnapshot, summary: Record<Severity, number>): OverallGrade {
+export function overallGrade(
+  snapshot: TargetSnapshot,
+  summary: Record<Severity, number>,
+  findings?: ReadonlyArray<{ id: string; severity: Severity }>,
+): OverallGrade {
   if (isUnknownReachability(snapshot)) return 'unknown'
-  return letterGrade(score(summary))
+  return letterGrade(findings ? scoreFindings(findings) : score(summary))
 }
 
 /**

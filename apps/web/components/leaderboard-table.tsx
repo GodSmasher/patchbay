@@ -1,15 +1,10 @@
-'use client'
-
 import Link from 'next/link'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type {
   LeaderboardEntry,
-  LeaderboardGrade,
   LeaderboardScanSource,
   LeaderboardVerificationCounts,
 } from '@/lib/leaderboard-store'
-
-const GRADES: LeaderboardGrade[] = ['A', 'B', 'C', 'D', 'F']
+import { KIND_TEXT } from '@/lib/leaderboard-groups'
 
 const COVERAGE_LABEL: Record<LeaderboardScanSource, { text: string; title: string }> = {
   'live-metadata+source': { text: 'full', title: 'Live metadata probe plus static source audit of the linked repo' },
@@ -77,132 +72,30 @@ function CoverageBadge({ entry }: { entry: LeaderboardEntry }) {
 }
 
 interface LeaderboardTableProps {
-  entries: LeaderboardEntry[]
-  capturedDate: string
-  unreachable: ReactNode
+  /** One page of rows, already filtered and sorted on the server. */
+  rows: LeaderboardEntry[]
+  /** Position of the first row in the filtered list, for the # column. */
+  offset: number
 }
 
-const PAGE_SIZE = 50
+function KindChip({ entry }: { entry: LeaderboardEntry }) {
+  if (!entry.kind) return <span className="text-ink-mute">—</span>
+  const t = KIND_TEXT[entry.kind]
+  return (
+    <span title={t.about} className="rounded-full border border-white/15 px-2 py-0.5 font-mono text-[10.5px] text-ink-soft">
+      {t.short}
+    </span>
+  )
+}
 
-export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreachable }: LeaderboardTableProps) {
-  const [query, setQuery] = useState('')
-  const [enabledGrades, setEnabledGrades] = useState<Set<LeaderboardGrade>>(() => new Set(GRADES))
-  const [visible, setVisible] = useState(PAGE_SIZE)
-
-  const normalizedQuery = query.trim().toLowerCase()
-  const filtered = useMemo(() => {
-    return entries.filter((e) => {
-      if (!enabledGrades.has(e.grade)) return false
-      if (normalizedQuery === '') return true
-      // Match host, slug, category — covers "google", "oauth-protected", "mcp.foo.dev"
-      return (
-        e.host.toLowerCase().includes(normalizedQuery) ||
-        e.slug.toLowerCase().includes(normalizedQuery) ||
-        e.category.toLowerCase().includes(normalizedQuery)
-      )
-    })
-  }, [entries, normalizedQuery, enabledGrades])
-
-  // Reset pagination when the filter changes (so switching from F → A
-  // doesn't leave you scrolled past the end).
-  useEffect(() => { setVisible(PAGE_SIZE) }, [normalizedQuery, enabledGrades])
-
-  const pageEntries = useMemo(() => filtered.slice(0, visible), [filtered, visible])
-  const hasMore = filtered.length > visible
-
-  function toggleGrade(g: LeaderboardGrade) {
-    setEnabledGrades((prev) => {
-      const next = new Set(prev)
-      if (next.has(g)) next.delete(g)
-      else next.add(g)
-      // Never leave all off — toggling the last one back on gives all
-      if (next.size === 0) return new Set(GRADES)
-      return next
-    })
-  }
-
-  function setOnly(g: LeaderboardGrade) {
-    setEnabledGrades(new Set([g]))
-  }
-
-  function resetFilters() {
-    setQuery('')
-    setEnabledGrades(new Set(GRADES))
-  }
-
-  const total = entries.length
-  const shown = filtered.length
-  const filterActive = normalizedQuery !== '' || enabledGrades.size !== GRADES.length
-
+/**
+ * Server component. The page filters and pages the snapshot and hands one
+ * screen of rows to this table, so the browser never downloads the whole
+ * leaderboard.
+ */
+export function LeaderboardTable({ rows, offset }: LeaderboardTableProps) {
   return (
     <>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="g-glass g-field flex-1 max-w-md">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="none"
-            className="h-4 w-4 flex-none text-ink-mute"
-          >
-            <circle cx="9" cy="9" r="6" stroke="currentColor" strokeWidth="1.5" />
-            <path d="m14 14 3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-          <input
-            type="search"
-            inputMode="search"
-            placeholder="Search host, slug or category"
-            aria-label="Search leaderboard"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="flex-1 bg-transparent outline-none"
-          />
-          {query !== '' && (
-            <button
-              type="button"
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-              className="text-ink-mute hover:text-white"
-            >
-              ×
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] uppercase tracking-[.12em] text-ink-mute">grade</span>
-          {GRADES.map((g) => {
-            const on = enabledGrades.has(g)
-            return (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggleGrade(g)}
-                onDoubleClick={() => setOnly(g)}
-                title={`Toggle grade ${g} (double-click: only ${g})`}
-                className={`g-grade g-grade-${g} ${on ? '' : 'opacity-30'} hover:opacity-100`}
-                style={{ cursor: 'pointer', width: 26, height: 26, fontSize: 13 }}
-              >
-                {g}
-              </button>
-            )
-          })}
-          {filterActive && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="ml-1 text-[11px] text-ink-mute underline underline-offset-2 hover:text-white"
-            >
-              clear
-            </button>
-          )}
-        </div>
-      </div>
-
-      <p className="mb-3 text-[11px] text-ink-mute tabular-nums">
-        Showing {Math.min(pageEntries.length, shown)} of {shown}{shown !== total ? ` (${total} total)` : ''}{filterActive && shown === 0 ? ' — no hosts match.' : ''}
-      </p>
-
       {/* Desktop: table. Phone: the same rows as a compact list. */}
       <div className="g-glass hidden overflow-x-auto px-6 pb-3 pt-2 md:block">
         <table className="w-full border-collapse text-sm">
@@ -213,16 +106,17 @@ export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreach
               <th scope="col" className="px-1 py-3 font-normal">grade</th>
               <th scope="col" className="px-1 py-3 text-right font-normal">score</th>
               <th scope="col" className="px-1 py-3 text-right font-normal">findings</th>
-              <th scope="col" className="px-1 py-3 pl-6 font-normal">verification</th>
+              <th scope="col" className="px-1 py-3 pl-6 font-normal">type</th>
+              <th scope="col" className="px-1 py-3 font-normal">verification</th>
               <th scope="col" className="px-1 py-3 font-normal">coverage</th>
             </tr>
           </thead>
           <tbody>
-            {pageEntries.map((e, i) => {
+            {rows.map((e, i) => {
               const totalFindings = e.findings.critical + e.findings.high + e.findings.medium + e.findings.low
               return (
                 <tr key={e.slug} className="border-b border-white/[.07] last:border-b-0">
-                  <td className="px-1 py-3 font-mono text-xs tabular-nums text-ink-mute">{i + 1}</td>
+                  <td className="px-1 py-3 font-mono text-xs tabular-nums text-ink-mute">{offset + i + 1}</td>
                   <td className="px-1 py-3">
                     <Link href={`/leaderboard/${e.slug}`} className="font-mono text-[13px] text-ink hover:text-white">
                       {e.host}
@@ -231,7 +125,8 @@ export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreach
                   <td className="px-1 py-3"><span className={`g-grade g-grade-${e.grade}`}>{e.grade}</span></td>
                   <td className="font-display px-1 py-3 text-right text-xl tabular-nums">{e.score}</td>
                   <td className="px-1 py-3 text-right tabular-nums text-ink-soft">{totalFindings}</td>
-                  <td className="px-1 py-3 pl-6"><VerificationPills counts={e.verificationCounts} /></td>
+                  <td className="px-1 py-3 pl-6 text-xs"><KindChip entry={e} /></td>
+                  <td className="px-1 py-3"><VerificationPills counts={e.verificationCounts} /></td>
                   <td className="px-1 py-3 text-xs"><CoverageBadge entry={e} /></td>
                 </tr>
               )
@@ -241,16 +136,17 @@ export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreach
       </div>
 
       <ol className="md:hidden">
-        {pageEntries.map((e, i) => {
+        {rows.map((e, i) => {
           const totalFindings = e.findings.critical + e.findings.high + e.findings.medium + e.findings.low
           return (
             <li key={e.slug} className="border-b border-white/[.07]">
               <Link href={`/leaderboard/${e.slug}`} className="grid grid-cols-[32px_1fr_34px] items-center gap-3 py-3">
-                <span className="font-mono text-[11px] text-ink-mute">{i + 1}</span>
+                <span className="font-mono text-[11px] text-ink-mute">{offset + i + 1}</span>
                 <span className="min-w-0">
                   <span className="block truncate font-mono text-[13px] text-ink">{e.host}</span>
                   <span className="text-[11.5px] text-ink-mute">
                     {e.score} · {totalFindings} finding{totalFindings === 1 ? '' : 's'}
+                    {e.kind ? ` · ${KIND_TEXT[e.kind].short}` : ''}
                   </span>
                 </span>
                 <span className={`g-grade g-grade-${e.grade}`}>{e.grade}</span>
@@ -259,27 +155,6 @@ export function LeaderboardTable({ entries, capturedDate: _capturedDate, unreach
           )
         })}
       </ol>
-
-      {hasMore && (
-        <div className="mt-4 flex items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setVisible((v) => v + PAGE_SIZE)}
-            className="g-glass rounded-full px-5 py-2 text-xs uppercase tracking-[.12em] text-ink hover:text-white"
-          >
-            Load next {Math.min(PAGE_SIZE, shown - visible)} · {shown - visible} more
-          </button>
-          <button
-            type="button"
-            onClick={() => setVisible(shown)}
-            className="text-[11px] text-ink-mute underline underline-offset-2 hover:text-white"
-          >
-            show all
-          </button>
-        </div>
-      )}
-
-      {unreachable}
     </>
   )
 }
