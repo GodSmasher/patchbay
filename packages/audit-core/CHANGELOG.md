@@ -1,6 +1,6 @@
 # @patchbay-nebius/audit-core
 
-## Unreleased
+## 0.17.1 (2026-12-26)
 
 ### Changed
 - **IDENTITY-001 reports the metadata observation at info severity.**
@@ -14,6 +14,8 @@
   exchange. Firing behaviour is unchanged: silent when metadata is absent
   or the grant is listed. A higher tier that requires evidence of
   shared-agent delegation is a separate follow-up.
+  Contributed by Emmanuel Adesina (#129).
+
 ## 0.17.0 (2026-12-26)
 
 Two scoring changes. Both move grades, so this is a minor version.
@@ -42,8 +44,6 @@ Two scoring changes. Both move grades, so this is a minor version.
   once-per-check rule) next to the raw `findings` counts. Scores are
   computed from `scored` when present. Rows from earlier sweeps have no
   `scored` field and keep their score until the next sweep.
-
-
 ## 0.16.3 (2026-12-25)
 
 ### Fixed
