@@ -14,10 +14,11 @@ import type { Check, CheckOutput } from '../types'
  * cryptographic binding between the exchanging client and the user
  * identity it is minting a token for.
  *
- * Severity: high. IDENTITY-001 is medium because the MISSING feature
- * only loses attribution; IDENTITY-002 is the stronger failure where the
- * feature is PRESENT but unauthenticated, so any party can forge a token
- * for any end user identity the AS is willing to issue.
+ * Severity: high. IDENTITY-001 reports only that the metadata does not
+ * list token exchange (info). IDENTITY-002 is the stronger failure
+ * where the feature is advertised but the token endpoint accepts
+ * unauthenticated clients, so any party can forge a token for any end
+ * user identity the AS is willing to issue.
  *
  * Verification: source-confirmed (static read of two AS metadata fields).
  */

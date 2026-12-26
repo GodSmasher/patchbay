@@ -89,14 +89,13 @@
   - **CDN passes through transparently.** When the CDN forwards the request to origin without intervention (normal operation), scanner sees exactly what users see — no FP, no skip. `snapshot.remote.cdnVendor` is recorded as metadata only.
 - **Audit priority.** Reduced from HIGH to LOW after the WAF-challenge skip.
 
-### IDENTITY-001 — AS does not advertise RFC 8693 token exchange
-- **Fires when.** AS metadata served and `grant_types_supported` does not include `urn:ietf:params:oauth:grant-type:token-exchange`.
-- **Confidence tier.** MEDIUM.
+### IDENTITY-001: AS metadata does not list RFC 8693 token exchange
+- **Fires when.** AS metadata is served and `grant_types_supported` does not include `urn:ietf:params:oauth:grant-type:token-exchange`, or the field is absent.
+- **Severity and confidence tier.** info; finding confidence low, methodology matrix CONTEXTUAL.
+- **What it reports.** One metadata fact: the authorization server's advertised grant list does not include token exchange. The token endpoint is not called, and the finding makes no claim about end-user identity, delegation or multi-tenancy.
 - **Known skips.** No AS metadata, token-exchange grant listed.
-- **FP patterns.**
-  - Single-user MCP servers (personal dev tools). The check acknowledges this: severity rises to high only once a multi-tenant signal is in the snapshot.
-  - Operator uses PRIVATE_KEY_JWT client auth with user assertions in subject_token — RFC 8693 advertised OOB. Rare.
-- **Audit priority.** Medium. Add multi-tenant heuristic (scopes containing tenant/org/workspace, DCR present, /tenants endpoint) to lower baseline noise.
+- **FP patterns.** None at info severity; the metadata read is deterministic. The old medium tier treated every OAuth server without token exchange as a finding, including single-user servers that do not need it.
+- **Audit priority.** Resolved. The medium/high two-tier design from PR #105 was replaced by an info-level metadata observation; a higher tier that requires evidence of shared-agent delegation is a separate follow-up.
 
 ### MANIFEST-001 — tool manifest changed
 - Observes a diff between the current `tools/list` and the last stored snapshot for the same host.
@@ -174,7 +173,7 @@
 
 **PKCE-003 backlog.** OAuth 2.1 §4.1.1 makes PKCE mandatory. An AS that accepts /authorize without `code_challenge` is a critical violation; no check exists today.
 
-**IDENTITY-001 multi-tenancy signal.** IDENTITY-001 fires for every OAuth MCP server. Single-user personal MCPs legitimately don't need token-exchange. Add multi-tenant heuristic to shift single-user cases to info.
+**IDENTITY-001 multi-tenancy signal (resolved).** IDENTITY-001 now reports the metadata observation at info severity for every OAuth server whose metadata does not list token exchange, so it no longer deducts from grades. A higher tier that requires evidence of shared-agent delegation remains a separate follow-up.
 
 **SECRET-002 source-heuristic audit.** CONTEXTUAL + source-tier = highest FP cost per fire. `secretEnvVarsUsed` and `hasRefreshTokenPath` regex quality unaudited.
 

@@ -611,21 +611,18 @@ All four are passive. No extra request is made. The check stays silent if the se
   },
   {
     id: 'identity-001',
-    title: 'Agent-identity propagation not advertised (RFC 8693 token exchange)',
-    severity: 'medium',
-    oneLiner: 'grant_types_supported does not include urn:ietf:params:oauth:grant-type:token-exchange — AI agents cannot mint per-user tokens.',
-    whatItMeans: `An MCP server used by an AI agent that is itself used by many end-users needs a way to pass user identity down to each tools/call. The standard mechanism is RFC 8693 On-Behalf-Of (OBO): the agent presents its own access token plus an assertion identifying the end user and the authorization server issues a new access token whose \`sub\` identifies that end user.
+    title: 'Authorization-server metadata does not list RFC 8693 token exchange',
+    severity: 'info',
+    oneLiner: 'grant_types_supported in the authorization-server metadata does not include urn:ietf:params:oauth:grant-type:token-exchange.',
+    whatItMeans: `patchbay reads the authorization-server metadata served at /.well-known/oauth-authorization-server and checks \`grant_types_supported\`. That RFC 8414 field lists the grant types the authorization server advertises support for.
 
-patchbay reads the authorization server metadata at /.well-known/oauth-authorization-server and checks whether \`urn:ietf:params:oauth:grant-type:token-exchange\` is listed in \`grant_types_supported\`. If it is not, a conformant client has no machine-readable way to discover OBO support and will not attempt it. Every tools/call will reach the MCP server with only the agent's identity.
+IDENTITY-001 fires at info severity when the metadata is present and the grant list does not include \`urn:ietf:params:oauth:grant-type:token-exchange\`, including when \`grant_types_supported\` is omitted entirely (RFC 8414 gives it a default of "authorization_code" and "implicit"). The check stays silent when the metadata lists the grant, and when no authorization-server metadata is found.
 
-Consequences:
-  - Audit trails on the downstream system cannot attribute actions to the actual end user.
-  - Per-user rate limits and per-user authorisation rules cannot be enforced server-side.
-  - In a multi-tenant deployment the isolation reduces to "we trust the agent not to cross tenants", which is a trust-based control, not a token-based one.
+The finding reports one metadata fact. It is not a defect and does not affect the grade. Metadata alone does not show whether token exchange is implemented at the token endpoint, whether any client or deployment needs it, or how a tools/call identifies the end user. The scanner does not call the token endpoint to find out. Whether an authorization server needs RFC 8693 token exchange depends on its deployment and is left to the operator.
 
-Severity today is medium. It rises to high for servers that advertise multi-tenant data access (we track that signal separately). First flagged publicly by Christophe Aboulicam (STOA) on X, November 2026.`,
-    howToFix: `Add \`urn:ietf:params:oauth:grant-type:token-exchange\` to \`grant_types_supported\` in /.well-known/oauth-authorization-server. Implement RFC 8693 at the token endpoint: accept the agent's own access token as \`subject_token\` together with an \`actor_token\` or \`subject_token_type=urn:ietf:params:oauth:token-type:jwt\` asserting the end-user identity, and return an access token whose \`sub\` identifies that end user. Downstream MCP method handlers then read \`sub\` from the validated access token for authorisation and audit logging.`,
-    spec: 'RFC 8693 (OAuth 2.0 Token Exchange)',
+Missing agent-identity propagation in MCP servers was first flagged publicly by Christophe Aboulicam (STOA) on X in November 2026.`,
+    howToFix: `No change is required unless this authorization server supports RFC 8693 token exchange and wants clients to discover it. In that case, add \`urn:ietf:params:oauth:grant-type:token-exchange\` to \`grant_types_supported\` in the authorization-server metadata. If token exchange is not offered, leave the metadata as it is.`,
+    spec: 'RFC 8693 (OAuth 2.0 Token Exchange) and RFC 8414 §2',
     specUrl: 'https://datatracker.ietf.org/doc/html/rfc8693',
   },
   {
@@ -633,7 +630,7 @@ Severity today is medium. It rises to high for servers that advertise multi-tena
     title: 'Token exchange advertised but token endpoint accepts unauthenticated clients',
     severity: 'high',
     oneLiner: 'grant_types_supported lists urn:ietf:params:oauth:grant-type:token-exchange but token_endpoint_auth_methods_supported is ["none"] — anyone can mint a token for any end-user identity they assert.',
-    whatItMeans: `IDENTITY-002 is the companion to IDENTITY-001. IDENTITY-001 fires when an authorization server does NOT advertise RFC 8693 token exchange at all: the agent-identity propagation story is missing. IDENTITY-002 fires when the server DOES advertise it but the token endpoint accepts unauthenticated clients. The feature is present on paper and broken in practice.
+    whatItMeans: `IDENTITY-002 is the companion to IDENTITY-001. IDENTITY-001 reports at info severity when the authorization-server metadata does not list RFC 8693 token exchange. IDENTITY-002 fires when the server DOES advertise it but the token endpoint accepts unauthenticated clients. The feature is present on paper and broken in practice.
 
 patchbay reads the authorization server metadata at /.well-known/oauth-authorization-server and checks two fields: \`grant_types_supported\` must include \`urn:ietf:params:oauth:grant-type:token-exchange\`, AND \`token_endpoint_auth_methods_supported\` must be present and contain only \`"none"\`. When both hold, any party that can reach the token endpoint can perform a token exchange and assert an arbitrary \`sub\` in the subject_token. There is no cryptographic binding between the agent performing the exchange and the end-user identity it mints a token for.
 
