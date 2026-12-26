@@ -148,12 +148,25 @@ function analyseAs(as: Record<string, unknown>): Flaw[] {
     const hasConfidentialGrant = grants.some((g) =>
       g === 'client_credentials' || g === 'authorization_code' || g === 'refresh_token',
     )
-    if (nonNone.length === 0 && hasConfidentialGrant) {
+    // A server that declares "none" as its only token-endpoint auth method
+    // and has no client_credentials grant has public clients only (the usual
+    // MCP shape: authorization code with PKCE). RFC 7009 Section 2.1 asks for
+    // client authentication from confidential clients; for public clients a
+    // revocation endpoint without it is the correct behaviour.
+    const tokenMethods = Array.isArray(as.token_endpoint_auth_methods_supported)
+      ? (as.token_endpoint_auth_methods_supported as unknown[]).filter((m): m is string => typeof m === 'string')
+      : []
+    const publicClientsOnly =
+      tokenMethods.length > 0 &&
+      tokenMethods.every((m) => m.toLowerCase() === 'none') &&
+      !grants.includes('client_credentials')
+    if (nonNone.length === 0 && hasConfidentialGrant && !publicClientsOnly) {
       flaws.push({
         kind: 'unauth-revocation',
         detail:
           `unauthenticated revocation: revocation_endpoint_auth_methods_supported = ['none'] ` +
-          `but grant_types_supported includes a confidential-client grant (${grants.join(', ')}); ` +
+          `but the server also serves confidential clients (grant_types_supported: ${grants.join(', ')}; ` +
+          `token_endpoint_auth_methods_supported: ${tokenMethods.length ? tokenMethods.join(', ') : 'not declared, default client_secret_basic'}); ` +
           `any caller holding a token can revoke it`,
       })
     }
