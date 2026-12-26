@@ -5,7 +5,8 @@ import { getShare } from '@/lib/share-store'
 
 export const dynamic = 'force-dynamic'
 
-export default function SharePage({ params }: { params: { id: string } }) {
+export default async function SharePage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const run = getShare(params.id)
   if (!run) notFound()
 

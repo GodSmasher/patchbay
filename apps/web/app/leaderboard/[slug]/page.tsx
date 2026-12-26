@@ -63,7 +63,8 @@ export async function generateStaticParams(): Promise<{ slug: string }[]> {
   return []
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const raw = await loadLeaderboardEntry(params.slug)
   if (!raw) return { title: 'Host not on the leaderboard · patchbay', robots: { index: false, follow: true } }
   const entry = normalizeEntry(raw)
@@ -83,7 +84,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   }
 }
 
-export default async function LeaderboardHostPage({ params }: { params: { slug: string } }) {
+export default async function LeaderboardHostPage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const raw = await loadLeaderboardEntry(params.slug)
   if (!raw) notFound()
   const entry = normalizeEntry(raw)

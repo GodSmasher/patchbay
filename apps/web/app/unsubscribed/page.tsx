@@ -2,11 +2,12 @@ import Link from 'next/link'
 
 export const dynamic = 'force-dynamic'
 
-export default function UnsubscribedPage({
-  searchParams,
-}: {
-  searchParams: { ok?: string; error?: string }
-}) {
+export default async function UnsubscribedPage(
+  props: {
+    searchParams: Promise<{ ok?: string; error?: string }>
+  }
+) {
+  const searchParams = await props.searchParams;
   const ok = searchParams.ok === '1'
   const error = searchParams.error
 

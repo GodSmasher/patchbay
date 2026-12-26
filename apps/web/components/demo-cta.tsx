@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { JSX } from 'react'
 
 /**
  * "See this finding live on the demo server" CTA for /docs/<id> pages.

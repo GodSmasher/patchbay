@@ -35,7 +35,8 @@ export function generateStaticParams() {
   return [...base, ...subs]
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const doc = getDoc(params.id)
   if (!doc) return { title: 'Not found' }
   return {
@@ -63,7 +64,8 @@ const SEV_COLOR: Record<Severity, string> = {
   info: 'bg-neutral-500/10 text-ink-mute border-neutral-500/30',
 }
 
-export default function DocPage({ params }: { params: { id: string } }) {
+export default async function DocPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const doc = getDoc(params.id)
   if (!doc) notFound()
   const writeUp = WRITE_UPS[doc.id]
