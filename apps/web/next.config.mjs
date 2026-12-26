@@ -31,10 +31,9 @@ const nextConfig = {
   // "standalone" produces a self-contained server + minimal node_modules in .next/standalone,
   // which the Docker image copies as its only runtime payload. ~90 MB instead of ~500 MB.
   output: 'standalone',
-  experimental: {
-    serverComponentsExternalPackages: ['esbuild', '@patchbay-nebius/agent'],
-    outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
-  },
+  // Both options left `experimental` in Next 15.
+  serverExternalPackages: ['esbuild', '@patchbay-nebius/agent'],
+  outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   webpack: (config, { isServer }) => {
     // esbuild is a Node binary dep of @patchbay-nebius/agent; webpack must leave it as a
     // runtime import or it tries to bundle the native platform fallbacks.

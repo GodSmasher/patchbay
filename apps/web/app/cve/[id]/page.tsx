@@ -10,7 +10,8 @@ export function generateStaticParams() {
   return loadAllCves().map((e) => ({ id: e.id }))
 }
 
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const raw = loadCve(params.id)
   if (!raw) return { title: 'CVE not found · patchbay' }
   const e = viewForPublic(raw)
@@ -30,7 +31,8 @@ const SEV_COLOR: Record<CveSeverity, string> = {
   info: 'var(--color-ink-soft)',
 }
 
-export default function CveDetailPage({ params }: { params: { id: string } }) {
+export default async function CveDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const raw = loadCve(params.id)
   if (!raw) notFound()
   const e = viewForPublic(raw)

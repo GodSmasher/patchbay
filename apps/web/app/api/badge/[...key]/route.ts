@@ -17,7 +17,8 @@ export const dynamic = 'force-dynamic'
  * badge so authors can embed the markdown now and it fills in after the
  * first --publish.
  */
-export async function GET(_req: Request, { params }: { params: { key: string[] } }): Promise<Response> {
+export async function GET(_req: Request, props: { params: Promise<{ key: string[] }> }): Promise<Response> {
+  const params = await props.params;
   const raw = (params.key ?? []).join('/')
   const target = decodeURIComponent(raw.replace(/\.svg$/, ''))
 
@@ -89,5 +90,5 @@ function escapeXml(s: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;')
+    .replace(/'/g, '&apos;');
 }

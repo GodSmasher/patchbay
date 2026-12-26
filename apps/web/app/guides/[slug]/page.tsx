@@ -9,7 +9,8 @@ export function generateStaticParams() {
   return loadContentSection('guides').map((e) => ({ slug: e.slug }))
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const entry = loadContentEntry('guides', params.slug, process.env.NODE_ENV !== 'production')
   if (!entry) return { title: 'Not found' }
   const url = entry.frontmatter.canonical ?? `/guides/${entry.slug}`
@@ -28,7 +29,8 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   }
 }
 
-export default function GuidePage({ params }: { params: { slug: string } }) {
+export default async function GuidePage(props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   const entry = loadContentEntry('guides', params.slug, process.env.NODE_ENV !== 'production')
   if (!entry) notFound()
 

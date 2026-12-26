@@ -15,7 +15,8 @@ const SEV_ORDER: Severity[] = ['critical', 'high', 'medium', 'low', 'info']
 
 // Without this the report inherits the homepage title. Reports stay out of
 // search indexes: they name third-party servers and expire after 90 days.
-export async function generateMetadata({ params }: { params: { id: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const entry = await loadReport(params.id)
   if (!entry) return { title: 'Report not found · patchbay', robots: { index: false, follow: true } }
   const report = applyRetirements(entry.body as AuditReport)
@@ -65,7 +66,8 @@ const SEV_CARD: Record<Severity, string> = {
   info: 'border-paper-line bg-paper-card',
 }
 
-export default async function ReportPage({ params }: { params: { id: string } }) {
+export default async function ReportPage(props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const entry = await loadReport(params.id)
   if (!entry) notFound()
 
