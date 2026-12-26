@@ -25,10 +25,10 @@ function snap(overrides: Partial<NonNullable<TargetSnapshot['remote']>> & { url:
 }
 
 describe('AUTH-001', () => {
-  it('fires critical when server has write tools and no auth', () => {
+  it('fires high when server has write tools, no auth is advertised and no call was tested', () => {
     const r = auth001.run(snap({ url: 'https://x', tools: [{ name: 'get_user' }, { name: 'delete_user' }] }))
     expect(r).toHaveLength(1)
-    expect(r[0]!.severity).toBe('critical')
+    expect(r[0]!.severity).toBe('high')
     expect(r[0]!.evidence).toContain('delete_user')
   })
 
@@ -70,7 +70,7 @@ describe('AUTH-001', () => {
   it('publicByDesign takes precedence over write-tool detection', () => {
     const withoutFlag = auth001.run(snap({ url: 'https://x', tools: [{ name: 'delete_record' }] }))
     const withFlag = auth001.run(snap({ url: 'https://x', tools: [{ name: 'delete_record' }], publicByDesign: true }))
-    expect(withoutFlag[0]!.severity).toBe('critical')
+    expect(withoutFlag[0]!.severity).toBe('high')
     expect(withFlag[0]!.severity).toBe('info')
   })
 
@@ -96,16 +96,16 @@ describe('AUTH-001', () => {
     expect(r[0]!.title).toContain('scaffolding/ambiguous-mutation')
   })
 
-  it('heavy-write mutation (send_payment) is critical', () => {
+  it('heavy-write mutation (send_payment) is high until a call is shown to succeed', () => {
     // Explicit heavy-write intent — no one deploys `send_payment`
     // unauthenticated by accident.
     const r = auth001.run(snap({ url: 'https://random-startup.io/mcp', tools: [{ name: 'send_payment' }] }))
-    expect(r[0]!.severity).toBe('critical')
+    expect(r[0]!.severity).toBe('high')
   })
 
-  it('scaffolding + heavy-write together → critical (heavy wins)', () => {
+  it('scaffolding + heavy-write together → heavy wording wins', () => {
     const r = auth001.run(snap({ url: 'https://random-startup.io/mcp', tools: [{ name: 'start_app' }, { name: 'delete_user' }] }))
-    expect(r[0]!.severity).toBe('critical')
+    expect(r[0]!.severity).toBe('high')
   })
 
   describe('auto-detected public read-only catalog', () => {
@@ -323,9 +323,9 @@ describe('AUTH-001', () => {
     })
   })
 
-  it('keeps critical for write tools when no OAuth is advertised at all', () => {
+  it('is high, not critical, for write tools when no OAuth is advertised and no call was tested', () => {
     const r = auth001.run(snap({ url: 'https://x', tools: [{ name: 'delete_user' }, { name: 'send_payment' }] }))
-    expect(r[0]!.severity).toBe('critical')
+    expect(r[0]!.severity).toBe('high')
   })
 
   describe('says only what was observed when no OAuth is advertised', () => {

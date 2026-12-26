@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { gradeColor, letterGrade, score, type LetterGrade } from '@patchbay-nebius/audit-core'
+import { gradeColor, letterGrade, scoreReport, type LetterGrade, type Severity } from '@patchbay-nebius/audit-core'
 import { loadLatestForTarget } from '@/lib/report-store'
 
 export const runtime = 'nodejs'
@@ -30,10 +30,13 @@ export async function GET(_req: Request, { params }: { params: { key: string[] }
   // snapshot.remote.reachable. Without that flag (or when it's false)
   // the badge falls back to "no scan yet" rather than displaying a
   // misleading grade.
-  const body = entry?.body as { snapshot?: { remote?: { reachable?: boolean } } } | undefined
+  const body = entry?.body as {
+    snapshot?: { remote?: { reachable?: boolean } }
+    findings?: Array<{ id: string; severity: Severity }>
+  } | undefined
   const reachable = Boolean(body?.snapshot?.remote?.reachable)
   if (entry && reachable) {
-    numScore = score(entry.summary as Record<import('@patchbay-nebius/audit-core').Severity, number>)
+    numScore = scoreReport({ summary: entry.summary as Record<Severity, number>, findings: body?.findings })
     grade = letterGrade(numScore)
   }
 

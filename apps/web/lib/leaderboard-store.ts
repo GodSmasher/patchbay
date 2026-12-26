@@ -96,6 +96,14 @@ export interface LeaderboardEntry {
   score: number
   grade: LeaderboardGrade
   findings: LeaderboardFindingCounts
+  /**
+   * Counts after the once-per-check rule (audit-core 0.17.0): each check id
+   * counted once, at its most severe finding. The score is computed from
+   * these. `findings` keeps the raw counts for display. Optional so
+   * snapshots from before 0.17.0 still render; they are scored from
+   * `findings` as before.
+   */
+  scored?: LeaderboardFindingCounts
   topFindingIds: string[]
   /**
    * Per-verification-tier breakdown of this entry's findings. Introduced

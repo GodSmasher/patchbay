@@ -22,7 +22,7 @@ export {
   type ManifestStore,
 } from './lib/manifest-store'
 export {
-  score, letterGrade, overallGrade, isUnknownReachability, gradeColor, WEIGHTS,
+  score, scoreFindings, scoreReport, scoredCounts, letterGrade, overallGrade, isUnknownReachability, gradeColor, WEIGHTS,
   type LetterGrade, type OverallGrade,
 } from './lib/score'
 

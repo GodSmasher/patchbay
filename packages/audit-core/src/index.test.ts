@@ -22,8 +22,14 @@ describe('auditSnapshot', () => {
       },
     }
     const report = auditSnapshot(snap)
-    expect(report.findings[0]!.severity).toBe('critical')
-    expect(report.summary.critical).toBeGreaterThanOrEqual(1)
+    // An open tool list with a heavy-write tool and no tested call is high
+    // since 0.17.0; critical needs a call that returned a result.
+    expect(report.findings[0]!.id).toBe('AUTH-001')
+    expect(report.findings[0]!.severity).toBe('high')
+    expect(report.summary.high).toBeGreaterThanOrEqual(1)
+    const order = ['critical', 'high', 'medium', 'low', 'info']
+    const ranks = report.findings.map((f) => order.indexOf(f.severity))
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
   })
 
   it('returns zero findings on a clean snapshot', () => {

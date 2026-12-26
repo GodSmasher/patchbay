@@ -387,9 +387,9 @@ const CONFIDENCE_CLASS: Record<Confidence, string> = {
 }
 
 const SEVERITY_WEIGHTS = [
-  { severity: 'critical', weight: '−30', rationale: 'Three critical findings alone take a server from 100 to 10' },
+  { severity: 'critical', weight: '−30', rationale: 'Three checks failing at critical take a server from 100 to 10' },
   { severity: 'high', weight: '−15', rationale: 'Caps the score impact so no one check dominates' },
-  { severity: 'medium', weight: '−5', rationale: 'Five medium findings = one critical equivalent' },
+  { severity: 'medium', weight: '−5', rationale: 'Six checks at medium weigh as much as one at critical' },
   { severity: 'low', weight: '−1', rationale: 'Signal, not grade-driver' },
   { severity: 'info', weight: '0', rationale: "Reported but doesn't affect score" },
 ]
@@ -409,7 +409,7 @@ const JSON_LD = {
   headline: 'Methodology and sources',
   description: DESCRIPTION,
   url: 'https://patchbay-mcp.dev/methodology',
-  dateModified: '2026-11-30',
+  dateModified: '2026-12-26',
   author: { '@type': 'Organization', name: 'patchbay' },
 }
 
@@ -605,7 +605,7 @@ export default function MethodologyPage() {
               <thead className="border-b border-paper-line bg-paper-card text-left text-ink">
                 <tr>
                   <th className="px-3 py-2 font-medium">Severity</th>
-                  <th className="px-3 py-2 font-medium">Points deducted per finding</th>
+                  <th className="px-3 py-2 font-medium">Points deducted per check</th>
                   <th className="px-3 py-2 font-medium">Rationale</th>
                 </tr>
               </thead>
@@ -702,6 +702,7 @@ export default function MethodologyPage() {
         <section className="mt-12">
           <h2 className="text-xl font-semibold text-ink">Changelog</h2>
           <ul className="mt-3 list-disc pl-6 space-y-1 text-ink-soft">
+            <li>2026-12-26: Two scoring changes in audit-core 0.17.0. First, each check is charged once, at its most severe finding. Before, every finding was charged, so one poisoned tool description that matched two patterns of the same check cost 20 points and fourteen shadowed tool names cost 70 for what is one problem. Reports still list and count every finding. Second, AUTH-001 is critical only when a tool call without credentials returned a result. An open tool list with write tools and no advertised authentication, where no call was tested, is high: suspicious, not shown. Both changes move grades; the registry sweep that follows states by how much.</li>
             <li>2026-11-30: AUTH-001 now auto-downgrades to info when every tool carries the MCP annotation <code>readOnlyHint: true</code> and none carries <code>destructiveHint: true</code>, catching operator-declared read-only servers whose tool names are write-shaped (e.g. <code>create_checkout_link</code> on a stateless checkout-URL generator). Medium confidence because annotations are UX hints per spec; ANNOTATIONS-001 runs in parallel and flags any name-vs-annotation contradiction.</li>
             <li>2026-11-30: AUTH-001 / AUTH-003 / AUTH-005 now respect the RFC 9728 no-OAuth signal — a server that serves Protected Resource Metadata with empty <code>authorization_servers</code> and empty <code>bearer_methods_supported</code> is treated as conformantly declaring "no OAuth flow applies here". PKCE-advertisement and client-registration checks were firing against such servers even though those OAuth-flow details are moot; they now skip. AUTH-001 downgrades to info with high confidence on the same signal. Shipped after a reply from Sweepless in Seattle surfaced the exact gap on 2026-11-30.</li>
             <li>2026-11-29: AUTH-001 auto-detects read-only catalog / docs servers (tool names that carry zero write-shaped tokens) and downgrades to info with medium confidence, even without an explicit <code>/.well-known/ai-catalog.json</code>. Shipped after two cold-mail recipients (Wave docs endpoint, SimFuse catalog) replied that AUTH-001 critical was wrong against their public read-only servers.</li>

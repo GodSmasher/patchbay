@@ -1,5 +1,34 @@
 # @patchbay-nebius/audit-core
 
+## 0.17.0 (2026-12-26)
+
+Two scoring changes. Both move grades, so this is a minor version.
+
+### Changed
+- **Each check is charged once.** The score used to subtract the weight of
+  every finding. One poisoned tool description that matched a high and a
+  medium pattern of the same check cost 20 points, and a server with
+  fourteen shadowed tool names lost 70 points for what is one problem.
+  `scoreFindings(findings)` charges each check id once, at its most severe
+  finding. Reports list and count every finding as before; `summary` is
+  unchanged. New exports: `scoreFindings`, `scoreReport`, `scoredCounts`.
+  `score(summary)` stays for stored rows that only kept counts, and
+  `overallGrade` takes the findings as an optional third argument.
+  Suggested by KHOLINZ (github.com/collinschizaram1-ctrl) in an
+  independent review of the scanner.
+- **AUTH-001 is critical only when a call was shown to succeed.** An open
+  tool list with heavy-write tools and no advertised authentication, where
+  no tool was called, was critical. That stated more than the scan saw: a
+  server can list its tools openly and ask for an API key on every call.
+  It is now high with medium confidence. Critical is kept for a tool call
+  without credentials that returned a result.
+
+### Leaderboard
+- Rows carry a new optional `scored` field (counts after the
+  once-per-check rule) next to the raw `findings` counts. Scores are
+  computed from `scored` when present. Rows from earlier sweeps have no
+  `scored` field and keep their score until the next sweep.
+
 ## 0.16.3 (2026-12-25)
 
 ### Fixed

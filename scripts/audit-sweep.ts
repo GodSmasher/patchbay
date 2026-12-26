@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { auditTarget, score, overallGrade } from '@patchbay-nebius/audit-core'
+import { auditTarget, scoreReport, overallGrade } from '@patchbay-nebius/audit-core'
 import type { AuditReport, Severity } from '@patchbay-nebius/audit-core'
 
 const DEFAULT_TARGETS = [
@@ -123,8 +123,8 @@ async function main() {
       checkCounts,
       results: results.map((r) => {
         const s = r.report?.summary
-        const numericScore = s ? score(s) : undefined
-        const grade = r.report ? overallGrade(r.report.snapshot, r.report.summary) : undefined
+        const numericScore = s && r.report ? scoreReport(r.report) : undefined
+        const grade = r.report ? overallGrade(r.report.snapshot, r.report.summary, r.report.findings) : undefined
         return {
           url: r.url,
           error: r.error,

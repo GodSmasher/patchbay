@@ -34,7 +34,7 @@ import type {
   Transport,
 } from '../packages/audit-core/src/types'
 import { ALL_CHECKS } from '../packages/audit-core/src/checks'
-import { letterGrade as canonicalLetterGrade, score as canonicalScore } from '../packages/audit-core/src/lib/score'
+import { letterGrade as canonicalLetterGrade, scoreFindings as canonicalScoreFindings } from '../packages/audit-core/src/lib/score'
 
 // Caps to prevent snapshot JSON from exploding on servers with hundreds
 // of tools or megabyte-sized descriptions. If a server exceeds these,
@@ -304,16 +304,9 @@ async function loadRegistry(): Promise<Array<{ name: string; url: string; descri
 // host could show one grade on /leaderboard and a different grade from a
 // fresh /audit scan — caught by adam@trigger.tools on 2026-11-28.
 // Leaderboard rows are five-bucket (no A+); collapse A+ into A.
-function scoreFromFindings(findings: Array<{ severity: string }>): number {
-  const summary = { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
-  for (const f of findings) {
-    if (f.severity === 'critical') summary.critical += 1
-    else if (f.severity === 'high') summary.high += 1
-    else if (f.severity === 'medium') summary.medium += 1
-    else if (f.severity === 'low') summary.low += 1
-    else if (f.severity === 'info') summary.info += 1
-  }
-  return canonicalScore(summary)
+function scoreFromFindings(findings: Array<{ id: string; severity: string }>): number {
+  // Once per check id, at its most severe finding (audit-core 0.17.0).
+  return canonicalScoreFindings(findings as Array<{ id: string; severity: 'critical' | 'high' | 'medium' | 'low' | 'info' }>)
 }
 
 function gradeFromScore(score: number): Grade {
