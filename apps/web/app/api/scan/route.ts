@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { auditTarget, score, letterGrade } from '@patchbay-nebius/audit-core'
+import { auditTarget, scoreReport, letterGrade } from '@patchbay-nebius/audit-core'
 import { kv } from '@vercel/kv'
 import { saveReport, shortId, type StoredReport } from '@/lib/report-store'
 import { saveLead } from '@/lib/lead-store'
@@ -138,7 +138,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   await saveReport(stored)
 
-  const num = score(report.summary)
+  const num = scoreReport(report)
   const grade = letterGrade(num)
 
   // Top-3 source-confirmed findings for the /audit landing's inline report.

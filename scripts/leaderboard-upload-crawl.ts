@@ -9,7 +9,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { letterGrade, score as scoreFn } from '@patchbay-nebius/audit-core'
+import { letterGrade, score as scoreFn, scoredCounts } from '@patchbay-nebius/audit-core'
 import type { Severity } from '@patchbay-nebius/audit-core'
 import {
   slugForHost,
@@ -80,7 +80,8 @@ function mapEntry(r: CrawlResult): LeaderboardEntry {
     if (counts[f.severity] !== undefined) counts[f.severity] += 1
   }
   const reachable = r.scanSource !== 'unreachable'
-  const num = reachable ? scoreFn(counts) : 0
+  const scored = scoredCounts(r.mergedFindings)
+  const num = reachable ? scoreFn(scored) : 0
   const grade = reachable ? normaliseGrade(letterGrade(num)) : 'F'
   const host = hostFromUrl(r.remoteUrl)
   const topFindingIds = r.mergedFindings
@@ -116,6 +117,7 @@ function mapEntry(r: CrawlResult): LeaderboardEntry {
     score: num,
     grade,
     findings: counts,
+    scored,
     topFindingIds,
     verificationCounts,
     findingsDetail,

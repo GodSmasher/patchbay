@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { letterGrade, score, gradeColor } from '@patchbay-nebius/audit-core'
+import { letterGrade, scoreReport, gradeColor } from '@patchbay-nebius/audit-core'
 import { loadReport } from '@/lib/report-store'
 import { watchersForTarget } from '@/lib/lead-store'
 import { SubscribeBox } from '@/components/subscribe-box'
@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
   const entry = await loadReport(params.id)
   if (!entry) return { title: 'Report not found · patchbay', robots: { index: false, follow: true } }
   const report = applyRetirements(entry.body as AuditReport)
-  const num = score(report.summary)
+  const num = scoreReport(report)
   const grade = letterGrade(num)
   let host = report.target
   try {
@@ -70,7 +70,7 @@ export default async function ReportPage({ params }: { params: { id: string } })
   if (!entry) notFound()
 
   const report = applyRetirements(entry.body as AuditReport)
-  const num = score(report.summary)
+  const num = scoreReport(report)
   const grade = letterGrade(num)
   const color = gradeColor(grade)
   const watcherCount = await watchersForTarget(report.target)

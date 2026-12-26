@@ -228,8 +228,12 @@ export const auth001: Check = {
     return [
       {
         id: 'AUTH-001',
-        severity: 'critical',
-        confidence: 'high',
+        // Critical is a claim that tools can be called without credentials,
+        // so it needs a call that came back with a result. An open list with
+        // heavy-write tools and no advertised authentication is suspicious,
+        // not proven: high.
+        severity: callSucceeded ? 'critical' : 'high',
+        confidence: callSucceeded ? 'high' : 'medium',
         title: callSucceeded
           ? 'No authentication required (server has write tools)'
           : 'Tool list is open and no authentication is advertised (server has write tools, calls not tested)',

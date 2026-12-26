@@ -9,7 +9,8 @@
  * 2026-11-28: context7, mizan.ac, mcp.pantheon.ad all mismatched).
  *
  * All leaderboard surfaces now derive grade and score from the entry's
- * finding counts using the canonical audit-core helpers, overriding
+ * finding counts (`scored` when present: once per check, see audit-core
+ * 0.17.0; otherwise the raw `findings`) using the canonical audit-core helpers, overriding
  * whatever the crawler stored. The crawler itself is being switched to
  * the same helpers so future snapshots store the correct values at
  * ingest time too.
@@ -46,7 +47,7 @@ export function leaderboardGrade(score: number): LeaderboardGrade {
  */
 export function normalizeEntry<T extends LeaderboardEntry>(entry: T): T {
   if (!entry.reachable) return entry
-  const score = leaderboardScore(entry.findings)
+  const score = leaderboardScore(entry.scored ?? entry.findings)
   const grade = leaderboardGrade(score)
   if (entry.score === score && entry.grade === grade) return entry
   return { ...entry, score, grade }

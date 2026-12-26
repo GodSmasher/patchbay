@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { loadReport } from '@/lib/report-store'
 import { applyRetirements } from '@/lib/retired-checks'
-import { letterGrade, score, gradeColor } from '@patchbay-nebius/audit-core'
+import { letterGrade, scoreReport, gradeColor } from '@patchbay-nebius/audit-core'
 import type { AuditReport } from '@patchbay-nebius/audit-core'
 
 export const runtime = 'nodejs'
@@ -19,7 +19,7 @@ export default async function Image({ params }: { params: { id: string } }) {
   if (!entry) return genericCard()
 
   const report = applyRetirements(entry.body as AuditReport)
-  const num = score(report.summary)
+  const num = scoreReport(report)
   const grade = letterGrade(num)
   const color = gradeColor(grade)
 

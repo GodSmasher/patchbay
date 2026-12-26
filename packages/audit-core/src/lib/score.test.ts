@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { RemoteProbe, Severity, StdioProbe, TargetSnapshot } from '../types'
-import { gradeColor, isUnknownReachability, letterGrade, overallGrade, score, WEIGHTS } from './score'
+import {
+  gradeColor, isUnknownReachability, letterGrade, overallGrade, score, scoredCounts, scoreFindings, scoreReport, WEIGHTS,
+} from './score'
 
 function summary(partial: Partial<Record<Severity, number>>): Record<Severity, number> {
   return { critical: 0, high: 0, medium: 0, low: 0, info: 0, ...partial }
@@ -224,5 +226,54 @@ describe('overallGrade', () => {
     expect(
       overallGrade(stdioSnapshot({ spawned: false, initializeOk: false, toolsListOk: false }), summary({})),
     ).toBe('unknown')
+  })
+})
+
+describe('scoreFindings: each check is charged once', () => {
+  const f = (id: string, severity: Severity) => ({ id, severity })
+
+  it('charges the most severe finding of a check and ignores the rest', () => {
+    // One poisoned description that matches a high and a medium pattern.
+    expect(scoreFindings([f('POISONING-001', 'high'), f('POISONING-001', 'medium')])).toBe(85)
+    expect(scoreFindings([f('POISONING-001', 'medium'), f('POISONING-001', 'high')])).toBe(85)
+  })
+
+  it('does not let one repeated finding sink a server', () => {
+    const shadowed = Array.from({ length: 14 }, () => f('SHADOW-001', 'medium'))
+    expect(score({ critical: 0, high: 0, medium: 14, low: 0, info: 0 })).toBe(30)
+    expect(scoreFindings(shadowed)).toBe(95)
+  })
+
+  it('still adds up different checks', () => {
+    expect(scoreFindings([f('AUTH-001', 'critical'), f('AUDIT-001', 'medium'), f('RATE-001', 'low')])).toBe(64)
+  })
+
+  it('treats sub-ids as separate checks', () => {
+    expect(scoreFindings([f('HEADERS-001.2', 'medium'), f('HEADERS-001.4', 'medium')])).toBe(90)
+  })
+
+  it('ignores info findings and floors at 0', () => {
+    expect(scoreFindings([f('AUTH-001', 'info')])).toBe(100)
+    expect(scoreFindings(['A', 'B', 'C', 'D'].map((id) => f(id, 'critical')))).toBe(0)
+    expect(scoreFindings([])).toBe(100)
+  })
+
+  it('scoredCounts agrees with scoreFindings', () => {
+    const findings = [f('POISONING-001', 'high'), f('POISONING-001', 'medium'), f('RATE-001', 'low'), f('RATE-001', 'low')]
+    expect(scoredCounts(findings)).toEqual({ critical: 0, high: 1, medium: 0, low: 1, info: 0 })
+    expect(score(scoredCounts(findings))).toBe(scoreFindings(findings))
+  })
+
+  it('scoreReport uses findings when present and the summary otherwise', () => {
+    const sum = { critical: 0, high: 1, medium: 1, low: 0, info: 0 }
+    expect(scoreReport({ summary: sum, findings: [f('POISONING-001', 'high'), f('POISONING-001', 'medium')] })).toBe(85)
+    expect(scoreReport({ summary: sum })).toBe(80)
+  })
+
+  it('overallGrade takes findings as a third argument', () => {
+    const snap = remoteSnapshot({ reachable: true })
+    const sum = { critical: 0, high: 0, medium: 14, low: 0, info: 0 }
+    expect(overallGrade(snap, sum)).toBe('F')
+    expect(overallGrade(snap, sum, Array.from({ length: 14 }, () => f('SHADOW-001', 'medium')))).toBe('A+')
   })
 })
