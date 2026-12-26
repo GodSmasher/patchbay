@@ -1,5 +1,19 @@
 # @patchbay-nebius/audit-core
 
+## 0.17.2 (2026-12-26)
+
+### Fixed
+- **OAUTH-REVOCATION-002 fired on servers that only have public clients.**
+  A revocation endpoint without client authentication was reported as
+  medium whenever `authorization_code` or `refresh_token` was among the
+  grants. A server that declares `"none"` as its only token-endpoint auth
+  method and has no `client_credentials` grant serves public clients only
+  (authorization code with PKCE, the usual MCP shape). RFC 7009 asks for
+  client authentication from confidential clients, so for these servers
+  the endpoint is correct and the check now stays silent. It still fires
+  when the token endpoint accepts a client secret, or does not declare its
+  auth methods. Found on a scan a server operator asked for.
+
 ## 0.17.1 (2026-12-26)
 
 ### Changed

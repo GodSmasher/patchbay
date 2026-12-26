@@ -112,6 +112,38 @@ describe('OAUTH-REVOCATION-002', () => {
         grant_types_supported: ['urn:ietf:params:oauth:grant-type:device_code'],
       }))).toEqual([])
     })
+
+    it('does NOT fire on a public-client server: authorization code with PKCE, token endpoint auth "none"', () => {
+      expect(oauthRevocation002.run(snap({
+        issuer: 'https://as.example',
+        revocation_endpoint: 'https://as.example/revoke',
+        revocation_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: ['none'],
+        code_challenge_methods_supported: ['S256'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
+      }))).toEqual([])
+    })
+
+    it('still fires when the token endpoint also accepts a client secret', () => {
+      const f = oauthRevocation002.run(snap({
+        issuer: 'https://as.example',
+        revocation_endpoint: 'https://as.example/revoke',
+        revocation_endpoint_auth_methods_supported: ['none'],
+        token_endpoint_auth_methods_supported: ['none', 'client_secret_basic'],
+        grant_types_supported: ['authorization_code', 'refresh_token'],
+      }))
+      expect(f).toHaveLength(1)
+    })
+
+    it('still fires when token endpoint auth methods are not declared (default is client_secret_basic)', () => {
+      const f = oauthRevocation002.run(snap({
+        issuer: 'https://as.example',
+        revocation_endpoint: 'https://as.example/revoke',
+        revocation_endpoint_auth_methods_supported: ['none'],
+        grant_types_supported: ['authorization_code'],
+      }))
+      expect(f).toHaveLength(1)
+    })
   })
 
   describe('composite', () => {
