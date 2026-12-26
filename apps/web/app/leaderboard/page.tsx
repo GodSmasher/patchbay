@@ -6,6 +6,17 @@ import { NewsletterSignup } from '@/components/newsletter-signup'
 import { SiteShell } from '@/components/site-shell'
 import { GlowShape } from '@/components/glow'
 import { LeaderboardTable } from '@/components/leaderboard-table'
+import {
+  GRADES,
+  KIND_TEXT,
+  featuredEntries,
+  filterEntries,
+  paginate,
+  parseQuery,
+  queryHref,
+  snapshotHasKinds,
+  summarizeKinds,
+} from '@/lib/leaderboard-groups'
 
 export const runtime = 'nodejs'
 export const revalidate = 60
@@ -49,7 +60,10 @@ function gradeCounts(entries: LeaderboardEntry[]): Record<LeaderboardGrade, numb
   return out
 }
 
-export default async function LeaderboardPage() {
+export default async function LeaderboardPage(props: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const query = parseQuery(await props.searchParams)
   const snapshot = await loadLeaderboardSnapshot()
   const fullSnapshot = await loadLeaderboardSnapshot(true)
   const embargoedCount = fullSnapshot && snapshot ? fullSnapshot.entries.length - snapshot.entries.length : 0
@@ -69,7 +83,9 @@ export default async function LeaderboardPage() {
   // repairs the old divergent crawler-stored values for already-ingested
   // entries so the leaderboard table matches what a fresh scan would say.
   const entries = normalizeEntries(snapshot.entries)
-  const reachable = entries.filter((e) => e.reachable)
+  const reachable = entries
+    .filter((e) => e.reachable)
+    .sort((x, y) => x.score - y.score || x.host.localeCompare(y.host))
   const unreachable = entries.filter((e) => !e.reachable)
   const counts = gradeCounts(entries)
   const capturedDate = snapshot.capturedAt.slice(0, 10)
@@ -88,6 +104,14 @@ export default async function LeaderboardPage() {
   }
 
   const maxCount = Math.max(1, ...(['A', 'B', 'C', 'D', 'F'] as const).map((g) => counts[g]))
+
+  // Everything below is worked out on the server. The browser gets one
+  // page of rows, not the whole snapshot.
+  const hasKinds = snapshotHasKinds(reachable)
+  const kinds = hasKinds ? summarizeKinds(reachable) : []
+  const featured = query.page === 1 && !query.q && !query.kind && !query.grade ? featuredEntries(reachable) : []
+  const page = paginate(filterEntries(reachable, query), query.page)
+  const filterActive = Boolean(query.kind || query.grade || query.q)
 
   return (
     <SiteShell>
@@ -150,21 +174,152 @@ export default async function LeaderboardPage() {
           </div>
         </section>
 
-        <section className="relative z-10 mx-auto max-w-6xl px-5 sm:px-8">
-          <LeaderboardTable
-            entries={reachable}
-            capturedDate={capturedDate}
-            unreachable={
-              unreachable.length > 0 ? (
-                <details className="mt-6 text-sm text-ink-mute">
-                  <summary className="cursor-pointer">{unreachable.length} host(s) unreachable on {capturedDate} — not scored</summary>
-                  <ul className="mt-2 columns-1 font-mono text-xs sm:columns-3">
-                    {unreachable.map((e) => <li key={e.slug}>{e.host}</li>)}
-                  </ul>
-                </details>
-              ) : null
-            }
-          />
+        {featured.length > 0 && (
+          <section className="relative z-10 mx-auto max-w-6xl px-5 pb-10 sm:px-8">
+            <p className="g-eyebrow">names you know</p>
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {featured.map((e) => (
+                <li key={e.slug}>
+                  <Link
+                    href={`/leaderboard/${e.slug}`}
+                    className="g-glass flex items-center justify-between gap-3 px-4 py-3 hover:border-white/30"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate font-mono text-[13px] text-ink">{e.host}</span>
+                      <span className="text-[11.5px] text-ink-mute">
+                        {e.score}{e.kind ? ` · ${KIND_TEXT[e.kind].short}` : ''}
+                      </span>
+                    </span>
+                    <span className={`g-grade g-grade-${e.grade}`}>{e.grade}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {hasKinds && (
+          <section className="relative z-10 mx-auto max-w-6xl px-5 pb-10 sm:px-8">
+            <p className="g-eyebrow">by type of server</p>
+            <div className="mt-4 grid gap-4 lg:grid-cols-3">
+              {kinds.map((k) => {
+                const active = query.kind === k.kind
+                const weak = k.grades.D + k.grades.F
+                return (
+                  <Link
+                    key={k.kind}
+                    href={queryHref({ kind: active ? undefined : k.kind })}
+                    aria-current={active ? 'true' : undefined}
+                    className={`g-glass flex flex-col gap-3 p-6 hover:border-white/30 ${active ? 'border-white/40' : ''}`}
+                  >
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="text-xl">{KIND_TEXT[k.kind].label}</span>
+                      <b className="font-display text-3xl tabular-nums">{k.total.toLocaleString('en-US')}</b>
+                    </span>
+                    <span className="text-sm leading-relaxed text-ink-soft">{KIND_TEXT[k.kind].about}</span>
+                    <span className="flex h-1.5 overflow-hidden rounded-full bg-white/[.08]" aria-hidden="true">
+                      {GRADES.map((g) => (
+                        <span
+                          key={g}
+                          style={{ width: k.total ? `${(k.grades[g] / k.total) * 100}%` : 0, background: GRADE_BAR[g] }}
+                        />
+                      ))}
+                    </span>
+                    <span className="text-[11.5px] text-ink-mute tabular-nums">
+                      {k.grades.A.toLocaleString('en-US')} graded A · {weak.toLocaleString('en-US')} graded D or F
+                      {active ? ' · showing these below' : ''}
+                    </span>
+                  </Link>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
+        <section id="servers" className="relative z-10 mx-auto max-w-6xl scroll-mt-24 px-5 sm:px-8">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <form action="/leaderboard#servers" method="get" role="search" className="g-glass g-field flex max-w-md flex-1 items-center gap-2">
+              {query.kind && <input type="hidden" name="kind" value={query.kind} />}
+              {query.grade && <input type="hidden" name="grade" value={query.grade} />}
+              <input
+                type="search"
+                name="q"
+                defaultValue={query.q}
+                inputMode="search"
+                placeholder="Find a server by host name"
+                aria-label="Search the leaderboard by host name"
+                className="flex-1 bg-transparent outline-none"
+              />
+              <button type="submit" className="text-[11px] uppercase tracking-[.12em] text-ink-mute hover:text-white">
+                search
+              </button>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] uppercase tracking-[.12em] text-ink-mute">grade</span>
+              {GRADES.map((g) => {
+                const on = query.grade === g
+                return (
+                  <Link
+                    key={g}
+                    href={queryHref({ kind: query.kind, q: query.q, grade: on ? undefined : g })}
+                    aria-current={on ? 'true' : undefined}
+                    title={on ? `Show all grades` : `Only grade ${g}`}
+                    className={`g-grade g-grade-${g} ${query.grade && !on ? 'opacity-30' : ''} hover:opacity-100`}
+                    style={{ width: 26, height: 26, fontSize: 13 }}
+                  >
+                    {g}
+                  </Link>
+                )
+              })}
+              {filterActive && (
+                <Link href="/leaderboard#servers" className="ml-1 text-[11px] text-ink-mute underline underline-offset-2 hover:text-white">
+                  clear
+                </Link>
+              )}
+            </div>
+          </div>
+
+          <p className="mb-3 text-[11px] text-ink-mute tabular-nums">
+            {page.total === 0
+              ? 'No server matches.'
+              : `Showing ${page.offset + 1} to ${page.offset + page.rows.length} of ${page.total.toLocaleString('en-US')}`}
+            {filterActive && page.total > 0 ? ` (${reachable.length.toLocaleString('en-US')} in total)` : ''}
+            {query.kind ? ` · ${KIND_TEXT[query.kind].label}` : ''}
+            {query.grade ? ` · grade ${query.grade}` : ''}
+            {query.q ? ` · "${query.q}"` : ''}
+            {' · lowest score first'}
+          </p>
+
+          {page.rows.length > 0 && <LeaderboardTable rows={page.rows} offset={page.offset} />}
+
+          {page.pages > 1 && (
+            <nav aria-label="Leaderboard pages" className="mt-4 flex items-center justify-center gap-4 text-xs uppercase tracking-[.12em]">
+              {page.page > 1 ? (
+                <Link href={queryHref({ ...query, page: page.page - 1 })} rel="prev" className="g-glass rounded-full px-5 py-2 text-ink hover:text-white">
+                  previous
+                </Link>
+              ) : (
+                <span className="rounded-full px-5 py-2 text-ink-mute opacity-40">previous</span>
+              )}
+              <span className="tabular-nums text-ink-mute">
+                page {page.page} of {page.pages.toLocaleString('en-US')}
+              </span>
+              {page.page < page.pages ? (
+                <Link href={queryHref({ ...query, page: page.page + 1 })} rel="next" className="g-glass rounded-full px-5 py-2 text-ink hover:text-white">
+                  next
+                </Link>
+              ) : (
+                <span className="rounded-full px-5 py-2 text-ink-mute opacity-40">next</span>
+              )}
+            </nav>
+          )}
+
+          {unreachable.length > 0 && (
+            <p className="mt-6 text-sm text-ink-mute">
+              {unreachable.length.toLocaleString('en-US')} host(s) unreachable on {capturedDate}, not scored.
+            </p>
+          )}
         </section>
 
         <section className="relative z-10 mx-auto grid max-w-6xl gap-4 px-5 pt-14 sm:px-8 lg:grid-cols-[7fr_5fr]">
