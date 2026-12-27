@@ -53,17 +53,22 @@ describe('SRC-DRIFT-001', () => {
     const missing = [
       { ecosystem: 'npm' as const, manifestPath: 'package.json' },
       { ecosystem: 'python' as const, manifestPath: 'pyproject.toml' },
+      { ecosystem: 'cargo' as const, manifestPath: 'Cargo.toml' },
     ]
     const out = srcDrift001.run(dirSnapshot(undefined, missing))
-    expect(out).toHaveLength(2)
+    expect(out).toHaveLength(3)
     for (const f of out) {
       expect(f.severity).toBe('low')
       expect(f.confidence).toBe('high')
     }
     expect(out.map((f) => f.title).sort()).toEqual([
+      'No lockfile for cargo (Cargo.toml)',
       'No lockfile for npm (package.json)',
       'No lockfile for python (pyproject.toml)',
     ])
+    const cargo = out.find((f) => f.title.includes('cargo'))!
+    expect(cargo.evidence).toContain('binary crate')
+    expect(cargo.fix).toContain('cargo generate-lockfile')
   })
 
   it('combines drift hits and missing-lockfile entries', () => {

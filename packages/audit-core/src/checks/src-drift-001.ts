@@ -58,7 +58,7 @@ export const srcDrift001: Check = {
           `set can diverge between developer machines, CI and production.`,
         fix:
           `Re-run the ecosystem's install in the repo root (npm install / pnpm install / ` +
-          `uv sync / poetry lock --no-update / pip-compile), stage the updated lockfile and ` +
+          `uv sync / poetry lock --no-update / pip-compile / cargo generate-lockfile), stage the updated lockfile and ` +
           `amend commit ${shortSha} (or add a follow-up commit) so manifest and lockfile ` +
           `change together. For CI, add a check that fails when a manifest edit is pushed ` +
           `without the paired lockfile update.`,
@@ -76,13 +76,15 @@ export const srcDrift001: Check = {
         confidence: 'high' as const,
         title: `No lockfile for ${miss.ecosystem} (${miss.manifestPath})`,
         evidence:
-          `Repository has a ${miss.ecosystem === 'npm' ? 'package.json' : 'Python dependency manifest'} ` +
+          `Repository has a ${miss.ecosystem === 'npm' ? 'package.json' : miss.ecosystem === 'cargo' ? 'Cargo.toml for a binary crate' : 'Python dependency manifest'} ` +
           `at ${miss.manifestPath} but no lockfile at HEAD, so resolved versions are not pinned. ` +
           `Every install can bring in a different transitive-dependency version.`,
         fix:
           miss.ecosystem === 'npm'
             ? 'Run `npm install` / `pnpm install` / `yarn install` once to generate a lockfile, commit it, and remove any `.gitignore` rule that suppressed it.'
-            : 'Switch to a lockfile-tracked workflow: `uv lock`, `poetry lock`, `pdm lock`, or `pip-compile` with a committed constraints.txt, and commit the generated file.',
+            : miss.ecosystem === 'cargo'
+              ? 'Run `cargo generate-lockfile` once to generate Cargo.lock, commit it, and remove any `.gitignore` rule that suppressed it. Binary crates should commit the lockfile so the shipped dependency set is the reviewed one.'
+              : 'Switch to a lockfile-tracked workflow: `uv lock`, `poetry lock`, `pdm lock`, or `pip-compile` with a committed constraints.txt, and commit the generated file.',
         docsUrl: 'https://patchbay-mcp.dev/audit/docs/src-drift-001',
       })
     }

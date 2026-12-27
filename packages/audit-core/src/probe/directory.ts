@@ -36,7 +36,7 @@ const SOURCE_EXT = new Set([
 
 /** Dependency manifest filenames — opened for SRC-DEP-001 regardless of SOURCE_EXT. */
 const MANIFEST_FILENAME_RE =
-  /^(package\.json|pyproject\.toml|requirements(?:[._\-]?[A-Za-z0-9._-]+)?\.(?:txt|in)|constraints\.txt|setup\.cfg|Pipfile|poetry\.lock|uv\.lock|pdm\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock)$/i
+  /^(package\.json|pyproject\.toml|requirements(?:[._\-]?[A-Za-z0-9._-]+)?\.(?:txt|in)|constraints\.txt|setup\.cfg|Pipfile|Cargo\.toml|Cargo\.lock|poetry\.lock|uv\.lock|pdm\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lock)$/i
 
 /**
  * Directories to skip at ANY depth. These are names that only ever appear
