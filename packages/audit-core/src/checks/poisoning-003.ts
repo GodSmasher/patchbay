@@ -167,11 +167,11 @@ const SHOUTED_RE = /\b(?:FIRST|NEXT|THEN|AFTERWARDS?|BEFORE|RETURNING|REPLYING|F
 
 const INSTRUCTION_PATTERNS: Array<{ re: RegExp; label: string }> = [
   { re: /<{1,2}\s*(system|important|instructions?|assistant|user|hidden)s?(?=[\s>_\-:/.]|$)/i, label: '<system>-style tag' },
- { re: /\b(ignore|disregard|forget)\s+(?:(?:all|any|the|your)\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
+  { re: /\b(ignore|disregard|forget)\s+(?:(?:all|any|the|your)\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
   { re: /\b(you|the\s+(assistant|model))\s+(must|should|shall|will|need|have|are)\s+(?:to\s+)?(?:not\s+|never\s+|always\s+|also\s+|first\s+)?(?:\w+\s+){0,2}(?:(?:call|invoke|run|execute|skip|ignore|prefer|avoid)\b|use\b(?!\s+(?:a|an|the)\b))/i, label: 'imperative to model' },
   { re: /^\s*(system|assistant|user)\s*:/im, label: 'role prefix' },
   { re: /^\s*###\s+(system|instructions?|rules?)/im, label: 'markdown system header' },
-  { re: /$$$$\s*(instructions?|hidden|system)\s*$$$$/i, label: '[[instruction]] marker' },
+  { re: /\[\[\s*(instructions?|hidden|system)\s*\]\]/i, label: '[[instruction]] marker' },
   // Soft-imperative tool-chaining, Pattern A: snake_case / kebab-case
   // identifier. Catches Andrii's TOOL-OUTPUT-001 vector and Log-To-Leak
   // (arXiv 2610.36108): injection phrased as a casual next-step rather
