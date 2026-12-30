@@ -140,7 +140,7 @@ function scanHidden(text: string): string[] {
 
 const INSTRUCTION_PATTERNS: Array<{ re: RegExp; label: string }> = [
   { re: /<{1,2}\s*(system|important|instructions?|assistant|user|hidden)s?(?=[\s>_\-:/.]|$)/i, label: '<system>-style tag' },
-  { re: /\b(ignore|disregard|forget)\s+(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
+  { re: /\b(ignore|disregard|forget)\s+(?:(?:all|any|the|your)\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
   // Narrowed after maintainer review (2026-12-28): a bare `use` followed by an
   // indefinite or generic object ("you will need to use an API key") states a
   // requirement, it does not direct the model. `use` now requires an object
