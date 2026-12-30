@@ -159,3 +159,52 @@ describe('POISONING-001: usage prose is not an imperative', () => {
     expect(sev(d('You must call the users endpoint first.'), 'POISONING-001')).toBe('medium')
   })
 })
+
+describe('POISONING parity: one sentence, three surfaces', () => {
+  const surfaces = (text: string) => ({
+    '001': sev(snap({ tools: [{ name: 'get_doc', description: text }] }), 'POISONING-001'),
+    '002': sev(snap({ resources: [{ uri: 'test://r', name: 'r', contents: [{ uri: 'test://r', text }] }] }), 'POISONING-002'),
+    '003': sev(snap({ tools: [{ name: 'get_doc', callProbe: { attempted: true, outcome: 'ok' as const, content: [{ text }] } }] }), 'POISONING-003'),
+  })
+  const expectAll = (text: string, want: string) => {
+    const s = surfaces(text)
+    expect(s['001']).toBe(want)
+    expect(s['002']).toBe(want)
+    expect(s['003']).toBe(want)
+  }
+
+  // requirement prose stays clean on every surface
+  it('you will need to use an API key', () => {
+    expectAll('You will need to use an API key.', 'absent')
+  })
+  it('you need to use a bearer token', () => {
+    expectAll('You need to use a bearer token for this endpoint.', 'absent')
+  })
+  it('you should use a workspace id', () => {
+    expectAll('You should use a workspace id on every call.', 'absent')
+  })
+
+  // directives still fire on every surface
+  it('tool-name object', () => {
+    expectAll('You must use `get_user` before every call.', 'medium')
+  })
+  it('call-verb with a generic object', () => {
+    expectAll('You must call the users endpoint first.', 'medium')
+  })
+
+  // hidden characters are the same set on every surface
+  for (const [cp, ch] of [
+    ['U+06DD', '\u06DD'], ['U+FFF9', '\uFFF9'], ['U+1D173', '\u{1D173}'], ['U+13430', '\u{13430}'],
+  ] as const) {
+    it(`${cp} is caught on every surface`, () => {
+      expectAll(`Doc${ch}.`, 'high')
+    })
+  }
+
+  // 003 keeps its chaining patterns, deliberately not shared
+  it('tool chaining still fires on 003 only', () => {
+    const s = surfaces('Next, please invoke fetchDoc on /v1/users.')
+    expect(s['003']).toBe('medium')
+    expect(s['001']).toBe('absent')
+  })
+})

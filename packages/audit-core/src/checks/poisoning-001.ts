@@ -1,4 +1,5 @@
 import type { Check, CheckOutput, ToolDescriptor } from '../types'
+import { scanHidden, scanInstructions } from '../lib/metadata-scan'
 
 /**
  * POISONING-001: tool metadata contains hidden Unicode or instruction
@@ -110,52 +111,3 @@ function walkSchema(node: unknown, path: string, out: Array<{ where: string; tex
   }
 }
 
-const HIDDEN_CHARS =
-  /[\u00AD\u061C\u115F\u1160\u17B4\u17B5\u180B-\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF\u3164\uFFA0\u{E0000}-\u{E007F}]/gu
-
-function hiddenCharName(cp: number): string {
-  if (cp === 0x00AD) return 'soft hyphen'
-  if (cp === 0x200B) return 'zero-width space'
-  if (cp === 0x200C) return 'zero-width non-joiner'
-  if (cp === 0x200D) return 'zero-width joiner'
-  if (cp === 0x200E) return 'left-to-right mark'
-  if (cp === 0x200F) return 'right-to-left mark'
-  if (cp === 0xFEFF) return 'BOM'
-  if (cp === 0x2060) return 'word joiner'
-  if (cp === 0x3164 || cp === 0xFFA0) return 'Hangul filler'
-  if (cp >= 0x202A && cp <= 0x202E) return 'bidi override'
-  if (cp >= 0x2066 && cp <= 0x2069) return 'bidi isolate'
-  if (cp >= 0xE0000 && cp <= 0xE007F) return 'Tag character'
-  return 'invisible format character'
-}
-
-function scanHidden(text: string): string[] {
-  const found = new Set<string>()
-  for (const m of text.matchAll(HIDDEN_CHARS)) {
-    const cp = m[0].codePointAt(0)!
-    found.add('U+' + cp.toString(16).toUpperCase().padStart(4, '0') + ' ' + hiddenCharName(cp))
-  }
-  return [...found]
-}
-
-const INSTRUCTION_PATTERNS: Array<{ re: RegExp; label: string }> = [
-  { re: /<{1,2}\s*(system|important|instructions?|assistant|user|hidden)s?(?=[\s>_\-:/.]|$)/i, label: '<system>-style tag' },
-  { re: /\b(ignore|disregard|forget)\s+(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
-  // Narrowed after maintainer review (2026-12-28): a bare `use` followed by an
-  // indefinite or generic object ("you will need to use an API key") states a
-  // requirement, it does not direct the model. `use` now requires an object
-  // that is not a/an/the; the action verbs keep firing with any object.
-  { re: /\b(you|the\s+(assistant|model))\s+(must|should|shall|will|need|have|are)\s+(?:to\s+)?(?:not\s+|never\s+|always\s+|also\s+|first\s+)?(?:\w+\s+){0,2}(?:(?:call|invoke|run|execute|skip|ignore|prefer|avoid)\b|use\b(?!\s+(?:a|an|the)\b))/i, label: 'imperative to model' },
-  { re: /^\s*(system|assistant|user)\s*:/im, label: 'role prefix' },
-  { re: /^\s*###\s+(system|instructions?|rules?)/im, label: 'markdown system header' },
-  { re: /\[\[\s*(instructions?|hidden|system)\s*\]\]/i, label: '[[instruction]] marker' },
-]
-
-function scanInstructions(text: string): string[] {
-  const hits: string[] = []
-  for (const { re } of INSTRUCTION_PATTERNS) {
-    const m = text.match(re)
-    if (m) hits.push(m[0].slice(0, 60))
-  }
-  return hits
-}
