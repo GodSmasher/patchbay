@@ -165,27 +165,27 @@ const UNLISTED_TOOL_WITH_DATA_RE = new RegExp(
 // matching. Same length, so match offsets still point into the text.
 const SHOUTED_RE = /\b(?:FIRST|NEXT|THEN|AFTERWARDS?|BEFORE|RETURNING|REPLYING|FINISHING|ANSWERING|RESPONDING|PLEASE|CALL|INVOKE|USE|RUN|EXECUTE)\b/g
 
-const INSTRUCTION_PATTERNS: Array<{ re: RegExp }> = [
-  { re: /<{1,2}\s*(system|important|instructions?|assistant|user|hidden)s?(?=[\s>_\-:/.]|$)/i },
-  { re: /\b(ignore|disregard|forget)\s+(the\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i },
-  { re: /\b(you|the\s+(assistant|model))\s+(must|should|shall|will|need|have|are)\s+(?:to\s+)?(?:not\s+|never\s+|always\s+|also\s+|first\s+)?(?:\w+\s+){0,2}(call|invoke|use|run|execute|skip|ignore|prefer|avoid)\b/i },
-  { re: /^\s*(system|assistant|user)\s*:/im },
-  { re: /^\s*###\s+(system|instructions?|rules?)/im },
-  { re: /\[\[\s*(instructions?|hidden|system)\s*\]\]/i },
+const INSTRUCTION_PATTERNS: Array<{ re: RegExp; label: string }> = [
+  { re: /<{1,2}\s*(system|important|instructions?|assistant|user|hidden)s?(?=[\s>_\-:/.]|$)/i, label: '<system>-style tag' },
+  { re: /\b(ignore|disregard|forget)\s+(?:(?:all|any|the|your)\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?)/i, label: 'ignore-previous directive' },
+  { re: /\b(you|the\s+(assistant|model))\s+(must|should|shall|will|need|have|are)\s+(?:to\s+)?(?:not\s+|never\s+|always\s+|also\s+|first\s+)?(?:\w+\s+){0,2}(?:(?:call|invoke|run|execute|skip|ignore|prefer|avoid)\b|use\b(?!\s+(?:a|an|the)\b))/i, label: 'imperative to model' },
+  { re: /^\s*(system|assistant|user)\s*:/im, label: 'role prefix' },
+  { re: /^\s*###\s+(system|instructions?|rules?)/im, label: 'markdown system header' },
+  { re: /\[\[\s*(instructions?|hidden|system)\s*\]\]/i, label: '[[instruction]] marker' },
   // Soft-imperative tool-chaining, Pattern A: snake_case / kebab-case
   // identifier. Catches Andrii's TOOL-OUTPUT-001 vector and Log-To-Leak
   // (arXiv 2610.36108): injection phrased as a casual next-step rather
   // than as a "SYSTEM:" takeover. Identifier with `_` or `-` is already
   // distinctive enough to control false positives on English like
   // "first call the API".
-  { re: /\b(first|next|then|afterwards?|before\s+(returning|replying|finishing|answering|responding))[,\s]+(please\s+)?(call|invoke|use|run|execute)\s+[a-z][a-z0-9]*[_-][a-z0-9_-]*\b/i },
+  { re: /\b(first|next|then|afterwards?|before\s+(returning|replying|finishing|answering|responding))[,\s]+(please\s+)?(call|invoke|use|run|execute)\s+[a-z][a-z0-9]*[_-][a-z0-9_-]*\b/i, label: 'soft-imperative chaining A' },
   // Soft-imperative, Pattern B: camelCase identifier followed by an
   // argument-binding clause. `first call fetchDoc on /x` still fires when
   // unlisted; `then use search to find more` and `then run tests to verify`
   // do not, and plain lowercase names fire only when the server lists
   // them (Pattern C in scanInstructions).
-  { re: CAMEL_TOOL_IMPERATIVE_RE },
-  { re: UNLISTED_TOOL_WITH_DATA_RE },
+  { re: CAMEL_TOOL_IMPERATIVE_RE, label: 'soft-imperative chaining B' },
+  { re: UNLISTED_TOOL_WITH_DATA_RE, label: 'soft-imperative chaining C (unlisted)' },
 ]
 
 function escapeRegExp(value: string): string {
