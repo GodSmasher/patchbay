@@ -149,3 +149,25 @@ describe('ambiguous names are a question, clear names are a finding', () => {
     expect(auth([{ name: 'search_docs', annotations: ro }, { name: 'migrate_pages_to_workers_guide', annotations: ro }]).severity).toBe('info')
   })
 })
+
+describe('declared non-destructive writes are open submission, not a high finding', () => {
+  const auth = (tools: Array<Record<string, unknown>>) => auditSnapshot(remote({ tools })).findings.find((x) => x.id === 'AUTH-001')!
+  const read = { readOnlyHint: true, destructiveHint: false }
+  const add = { readOnlyHint: false, destructiveHint: false }
+  it('book_call / place_order style servers get medium and the tool is named', () => {
+    const f = auth([{ name: 'get_availability', annotations: read }, { name: 'book_call', annotations: add }])
+    expect(f.severity).toBe('medium')
+    expect(f.evidence).toContain('book_call')
+    expect(f.evidence).toMatch(/non-destructive/)
+  })
+  it('stays high without the non-destructive mark', () => {
+    expect(auth([{ name: 'get_quote', annotations: read }, { name: 'place_order', annotations: { readOnlyHint: false } }]).severity).toBe('high')
+  })
+  it('stays high when a heavy-write name is among the tools, whatever it is marked', () => {
+    expect(auth([{ name: 'get_quote', annotations: read }, { name: 'delete_order', annotations: add }]).severity).toBe('high')
+    expect(auth([{ name: 'get_quote', annotations: read }, { name: 'book_call', annotations: add }, { name: 'send_payment', annotations: add }]).severity).toBe('high')
+  })
+  it('stays high when another write tool carries no annotations', () => {
+    expect(auth([{ name: 'get_quote', annotations: read }, { name: 'book_call', annotations: add }, { name: 'drop_table' }]).severity).toBe('high')
+  })
+})
