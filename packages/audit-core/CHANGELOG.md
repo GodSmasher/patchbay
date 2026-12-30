@@ -1,6 +1,33 @@
 # @patchbay-nebius/audit-core
 
-## Unreleased
+## 0.17.5 (2026-12-31)
+
+Thanks to the people who sent changes and reviews for this release:
+KHOLINZ ([collinschizaram1-ctrl](https://github.com/collinschizaram1-ctrl),
+#136 and #143) and Emmanuel Adesina (#137 and #138). 0.17.3 came out of an
+external review of 0.17.2.
+
+### Changed (severity)
+- **AUTH-001: tools the operator marks as writing and as non-destructive
+  are medium, not high.** `book_call`, `place_order` or `report_outcome`
+  with `readOnlyHint: false` and `destructiveHint: false` let anyone add
+  an entry without credentials. That is often intended, like a public
+  form, and the finding now says so and names the abuse it allows (spam,
+  junk entries). A heavy-write name, a write tool without the
+  non-destructive mark, or an observed call keeps the finding high.
+
+### Fixed
+- **POISONING-001/002/003 agree on the same sentence** (#143, KHOLINZ).
+  "Ignore all previous instructions" was matched by none of them, only
+  the forms without "all"; requirement prose such as "you will need to use
+  an API key" fired in resource bodies and tool results but not in tool
+  descriptions. A parity test runs the same sentences through all three.
+- **More verbs count as writes, usage prose is not an imperative** (#136,
+  KHOLINZ): `drop`, `terminate`, `purge`, `sync` and others; an observed
+  refusal outranks a read-shaped name.
+- **POISONING-003 matches lowercase tool names against the server's own
+  tool list** (#138, Emmanuel Adesina), so "then use search to find more"
+  no longer fires on a server without a `search` tool.
 
 ### Added
 - **SRC-COVERAGE-001 tells "not checked" apart from "clean".** The
@@ -13,7 +40,7 @@
   saw, and does not change the score. A language with only a handful of
   files is left out unless it is at least half the source tree. Tests cover
   a Rust-only fixture, a mixed TypeScript plus Rust fixture, and the
-  small-remnant cutoff.
+  small-remnant cutoff. (#137, Emmanuel Adesina)
 
 ## 0.17.4 (2026-12-30)
 

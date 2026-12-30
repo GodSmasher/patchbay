@@ -223,6 +223,29 @@ export const auth001: Check = {
     // nothing, and no call was observed. That is a question for the
     // operator, not a high finding.
     const nameWrites = r.tools.filter((t) => hasWriteTools([t]))
+    // The operator says these tools write and says they are not destructive
+    // (readOnlyHint: false, destructiveHint: false): book_call, place_order,
+    // report_outcome. Anyone can add an entry through them without
+    // credentials, which is often the point, like a public form. That is
+    // worth saying and it is not a high finding. A heavy-write name, a tool
+    // without the non-destructive mark, or an observed call keeps it high.
+    const writeEvidence = r.tools.filter((t) => hasWriteTools([t]) || declaredWrites.includes(t.name))
+    const allDeclaredAdditive = writeEvidence.length > 0 && writeEvidence.every(
+      (t) => t.annotations?.readOnlyHint === false && t.annotations?.destructiveHint === false,
+    )
+    if (!heavy && !callSucceeded && declaredWrites.length > 0 && allDeclaredAdditive) {
+      return [
+        {
+          id: 'AUTH-001',
+          severity: 'medium',
+          confidence: 'medium',
+          title: 'Tool list is open and anyone can call tools that add or submit something (declared non-destructive, calls not tested)',
+          evidence: `tools/list returned ${r.tools.length} tool(s) without credentials at ${r.url}. The server marks these tools as not read-only and as non-destructive (destructiveHint: false): ${writeTools.join(', ')}${writeEvidence.length > 5 ? ', …' : ''}. Without credentials anyone can create entries through them, for example bookings, orders or messages. That is often intended, like a public form, and it can be abused for spam or junk entries.${verified}`,
+          fix: `If open submission is intended, no change is required; rate-limit these tools and declare the open posture in /.well-known/oauth-protected-resource. ${ifAlreadyGated}${callSucceeded ? 'If' : 'if'} only known callers should use them, require OAuth 2.1 bearer tokens.`,
+          docsUrl: 'https://patchbay-mcp.dev/audit/docs/auth-001',
+        },
+      ]
+    }
     if (!heavy && !callSucceeded && declaredWrites.length === 0 && nameWrites.length > 0 && nameWrites.every((t) => isAmbiguousWriteOnly(t.name))) {
       return [
         {
