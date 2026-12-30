@@ -1,5 +1,20 @@
 # @patchbay-nebius/audit-core
 
+## Unreleased
+
+### Added
+- **SRC-COVERAGE-001 tells "not checked" apart from "clean".** The
+  directory probe now records which source languages it saw and which of
+  those the working-tree source checks can read. Those checks parse
+  TypeScript, JavaScript and Python; files in Rust, Go and other languages
+  were skipped before their contents were read, so a repository written in
+  one of those languages could report `all clean`. The new info check emits
+  one finding that lists the unread source languages, names the files it
+  saw, and does not change the score. A language with only a handful of
+  files is left out unless it is at least half the source tree. Tests cover
+  a Rust-only fixture, a mixed TypeScript plus Rust fixture, and the
+  small-remnant cutoff.
+
 ## 0.17.4 (2026-12-30)
 
 ### Fixed

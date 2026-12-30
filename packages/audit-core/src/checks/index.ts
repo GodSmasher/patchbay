@@ -49,6 +49,7 @@ import { secret002 } from './secret-002'
 import { rate001 } from './rate-001'
 import { shadow001 } from './shadow-001'
 import { stream001 } from './stream-001'
+import { srcCoverage001 } from './src-coverage-001'
 import { srcDep001 } from './src-dep-001'
 import { srcDrift001 } from './src-drift-001'
 import { srcGitSecret001 } from './src-git-secret-001'
@@ -103,6 +104,7 @@ export const ALL_CHECKS: Check[] = [
   srcDep001,
   srcGitSecret001,
   srcDrift001,
+  srcCoverage001,
   jwtAlg001,
   jwtAlg002,
   shadow001,
@@ -147,5 +149,5 @@ export {
   oauthRevocation002,
   sdkCve001,
   resource001,
-  cache001, cors001, disclosure001, probe001, rate001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, stream001, transport001, transport002,
+  cache001, cors001, disclosure001, probe001, rate001, redirect001, redirect002, scope001, scope002, secret001, secret002, shadow001, srcCoverage001, srcDep001, srcDrift001, srcGitSecret001, srcShell001, stream001, transport001, transport002,
 }

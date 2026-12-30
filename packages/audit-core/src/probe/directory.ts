@@ -5,6 +5,7 @@ import { detectJsSinks, detectPySinks } from './shell-detect'
 import { parseNpmManifest, parsePyProject, parseRequirementsTxt, resolveLockfileFor } from './manifest-parse'
 import { probeGitHistory, type GitHistoryProbeOptions } from './git-history'
 import { probeGitDrift, type GitDriftProbeOptions } from './git-drift'
+import { READABLE_SOURCE_LANGUAGES, sourceLanguageForExtension } from './source-languages'
 import { looksLikeSecretEnvName } from '../lib/secret-env-name'
 
 // Tightened secret detectors (unchanged from v0.14).
@@ -29,10 +30,15 @@ const EXAMPLE_PATTERNS = [
   /^sk-(xxx|example|test|dummy|aaaa)/i,
 ]
 
+// Keep in sync with source-languages.ts. This is the read gate for the
+// working-tree scan, not the list of source languages: config formats are
+// read for secrets/env, and unlisted languages are recorded by the walker
+// (see sourceLanguageForExtension) but never opened.
 const SOURCE_EXT = new Set([
   '.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx',
   '.py', '.json', '.yaml', '.yml', '.env',
 ])
+const READABLE_LANGUAGE_SET = new Set<string>(READABLE_SOURCE_LANGUAGES)
 
 /** Dependency manifest filenames — opened for SRC-DEP-001 regardless of SOURCE_EXT. */
 const MANIFEST_FILENAME_RE =
@@ -182,6 +188,24 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
   let truncated = false
   let skippedLarge = 0
   const visitedReal = new Set<string>()
+  const sourceLanguageStats = new Map<string, { language: string; files: number; examples: string[] }>()
+  const noteSourceLanguage = (language: string, rel: string) => {
+    let entry = sourceLanguageStats.get(language)
+    if (!entry) {
+      entry = { language, files: 0, examples: [] }
+      sourceLanguageStats.set(language, entry)
+    }
+    entry.files++
+    // Keep the lexicographically first three paths so evidence is stable
+    // regardless of filesystem readdir order.
+    if (entry.examples.length < 3) {
+      entry.examples.push(rel)
+      entry.examples.sort()
+    } else if (rel < entry.examples[entry.examples.length - 1]!) {
+      entry.examples[entry.examples.length - 1] = rel
+      entry.examples.sort()
+    }
+  }
 
   const walk = (dir: string, depth: number) => {
     if (count >= maxFiles) { truncated = true; return }
@@ -241,6 +265,12 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
 
   const handleFile = (readPath: string, logicalPath: string, name: string, size: number) => {
     const ext = extname(name).toLowerCase()
+    const rel = relative(rootAbs, logicalPath).replace(/\\/g, '/')
+    // Record every source language the walk sees, including languages the
+    // read gate below rejects. SRC-COVERAGE-001 turns those into an explicit
+    // info finding instead of letting the report read as "all clean".
+    const sourceLanguage = sourceLanguageForExtension(ext)
+    if (sourceLanguage) noteSourceLanguage(sourceLanguage, rel)
     const isManifestFile = MANIFEST_FILENAME_RE.test(name)
     if (!SOURCE_EXT.has(ext) && !name.startsWith('.env') && !isManifestFile) return
     if (size > maxBytes) { skippedLarge++; return }
@@ -265,7 +295,6 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
     } catch {
       return
     }
-    const rel = relative(rootAbs, logicalPath).replace(/\\/g, '/')
     count++
     probe.files.push({ path: rel })
 
@@ -325,6 +354,14 @@ export function probeDirectory(root: string, opts: DirectoryProbeOptions = {}): 
   if (truncated) probe.truncated = true
   if (skippedLarge > 0) probe.skippedLargeCount = skippedLarge
   if (transport.streamableHttp || transport.sse || transport.stdio) probe.transportSignals = transport
+  const sourceLanguagesSeen = [...sourceLanguageStats.values()]
+    .sort((a, b) => b.files - a.files || a.language.localeCompare(b.language))
+  probe.sourceLanguages = {
+    seen: sourceLanguagesSeen,
+    readable: sourceLanguagesSeen
+      .map((entry) => entry.language)
+      .filter((language) => READABLE_LANGUAGE_SET.has(language)),
+  }
 
   // Parse manifests + attach resolved versions.
   const depManifests: DependencyManifest[] = []

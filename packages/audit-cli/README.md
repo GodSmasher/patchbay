@@ -1,6 +1,6 @@
 # @patchbay-mcp/audit-cli
 
-`patchbay-audit` scans an MCP server (URL, stdio command, or local source tree) for OAuth 2.1 gaps, poisoning, auth-walled posture and supply-chain findings. Built on `@patchbay-nebius/audit-core` (56 checks, verification tiers).
+`patchbay-audit` scans an MCP server (URL, stdio command, or local source tree) for OAuth 2.1 gaps, poisoning, auth-walled posture and supply-chain findings. Built on `@patchbay-nebius/audit-core` (57 checks, verification tiers).
 
 ## Install
 

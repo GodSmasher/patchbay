@@ -557,6 +557,47 @@ describe('probeDirectory', () => {
     })
   })
 
+  describe('source language coverage (issue #122)', () => {
+    it('records a Rust-only repo with readable empty', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'src'))
+      writeFileSync(join(root, 'Cargo.toml'), '[package]\nname = "demo"\n')
+      writeFileSync(join(root, 'src', 'main.rs'), 'fn main() {}\n')
+      writeFileSync(join(root, 'src', 'lib.rs'), 'pub fn run() {}\n')
+      const snap = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false })
+      expect(snap.directory!.sourceLanguages).toEqual({
+        seen: [{ language: 'Rust', files: 2, examples: ['src/lib.rs', 'src/main.rs'] }],
+        readable: [],
+      })
+    })
+
+    it('records mixed TypeScript and Rust, marking only TypeScript readable', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'src'))
+      writeFileSync(join(root, 'src', 'a.ts'), 'export const a = 1\n')
+      writeFileSync(join(root, 'src', 'b.ts'), 'export const b = 2\n')
+      writeFileSync(join(root, 'src', 'main.rs'), 'fn main() {}\n')
+      const snap = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false })
+      expect(snap.directory!.sourceLanguages).toEqual({
+        seen: [
+          { language: 'TypeScript', files: 2, examples: ['src/a.ts', 'src/b.ts'] },
+          { language: 'Rust', files: 1, examples: ['src/main.rs'] },
+        ],
+        readable: ['TypeScript'],
+      })
+    })
+
+    it('does not count config formats or ignored directories as source languages', () => {
+      const root = mkdir()
+      mkdirSync(join(root, 'node_modules', 'pkg'), { recursive: true })
+      writeFileSync(join(root, 'package.json'), '{"name":"demo"}\n')
+      writeFileSync(join(root, 'config.yaml'), 'name: demo\n')
+      writeFileSync(join(root, 'node_modules', 'pkg', 'index.js'), 'module.exports = {}\n')
+      const snap = probeDirectory(root, { probeGitHistory: false, probeGitDrift: false })
+      expect(snap.directory!.sourceLanguages).toEqual({ seen: [], readable: [] })
+    })
+  })
+
   // Synthetic masking cases in a benchmark dataset were reported as four
   // critical leaks. The file name carried no fixture word.
   describe('secret-shaped values in benchmark data', () => {

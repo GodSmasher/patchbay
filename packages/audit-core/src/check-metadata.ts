@@ -406,6 +406,13 @@ export const CHECK_METADATA: Record<string, CheckMetadata> = {
     remediation: 'Re-run the ecosystem\'s install locally so the lockfile is regenerated to match the manifest edit (`npm install`, `pnpm install`, `uv sync`, `poetry lock --no-update`, `pip-compile`), stage the updated lockfile and either amend the drifting commit or push a follow-up commit. Add a CI check that fails when a commit changes a manifest without the paired lockfile. For a repo with no lockfile at all, generate and commit one — a one-time cost that stops future drift being silent.',
   },
 
+  'SRC-COVERAGE-001': {
+    verification: 'source-confirmed',
+    affectedComponents: ['{{target}}'],
+    reproductionSteps: 'List the source files in the target with `git ls-files` (or the equivalent directory walk) and compare their extensions with the finding. The count and example paths match files the directory probe saw. Working-tree source checks only read TypeScript, JavaScript and Python, so the listed unread languages were skipped before their contents were read. This is a coverage statement, not a vulnerability.',
+    remediation: 'No code change is required. The finding is informational and does not reduce the score. Run each listed language\'s own linters and dependency audit alongside patchbay, or keep the MCP server implementation in TypeScript, JavaScript or Python if you want working-tree source checks to cover it.',
+  },
+
   // ===== META =====
   'PROBE-001': {
     verification: 'potential-fp',

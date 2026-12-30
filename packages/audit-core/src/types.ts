@@ -463,6 +463,24 @@ export interface ManifestDelta {
   firstSeen: string
 }
 
+export interface SourceLanguageSeen {
+  language: string
+  files: number
+  /** Up to three lexicographically first repo-relative paths, for evidence. */
+  examples: string[]
+}
+
+export interface SourceLanguageCoverage {
+  /**
+   * Every source language the walk encountered, with file counts. Config
+   * formats (JSON, YAML, .env) are not source languages. Counts include
+   * files that were too large to read; skippedLargeCount covers those.
+   */
+  seen: SourceLanguageSeen[]
+  /** Subset of `seen` languages the working-tree source checks parse. */
+  readable: string[]
+}
+
 export interface DirectoryProbe {
   root: string
   files: Array<{ path: string; snippet?: string }>
@@ -561,6 +579,13 @@ export interface DirectoryProbe {
     sse: boolean
     stdio: boolean
   }
+  /**
+   * Which source languages the walk saw and which of those the
+   * working-tree source checks can read. Drives SRC-COVERAGE-001 so a
+   * Rust or Go repository gets an explicit "not checked" info finding
+   * instead of an "all clean" report.
+   */
+  sourceLanguages?: SourceLanguageCoverage
 }
 
 /**

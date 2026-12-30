@@ -879,6 +879,18 @@ Why this matters: without a lockfile diff in the same commit, a caret range like
     specUrl: 'https://docs.npmjs.com/cli/v10/configuring-npm/package-lock-json',
   },
   {
+    id: 'src-coverage-001',
+    title: 'Source checks did not run on unread source languages',
+    severity: 'info',
+    oneLiner: 'The repository contains source files in a language the working-tree source checks do not parse (for example Rust or Go). Missing source findings on those files are unknown, not clean.',
+    whatItMeans: `Fires only on directory targets. The directory probe records every source language it sees during the walk and which of those the working-tree source checks can read. TypeScript, JavaScript and Python are read. A repository with substantial source files in unread languages, such as a Rust or Go codebase, gets one info finding that lists the unread languages. Config formats such as JSON, YAML and .env are not counted as source languages.
+
+A language with five or fewer files is left out when readable source files outnumber all unread files, so one shell script and one SQL file in a TypeScript repo do not add a coverage note to every scan. When unread files are at least half the source tree, every unread language is listed, including small ones.
+
+The finding is a coverage statement, not a vulnerability. It does not affect the score. It exists because "no findings" on an unread file is not evidence that the file is clean.`,
+    howToFix: `No change is required to clear this finding from the score, because info findings do not reduce the score. Run each listed language's own linters and dependency audit alongside patchbay, or keep the MCP server implementation in TypeScript, JavaScript or Python so working-tree source checks can inspect it.`,
+  },
+  {
     id: 'check-crashed',
     title: 'Check crashed internally',
     severity: 'info',
