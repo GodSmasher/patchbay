@@ -17,6 +17,11 @@ external review of 0.17.2.
   non-destructive mark, or an observed call keeps the finding high.
 
 ### Fixed
+- **The remediation line could contradict the finding.** Reports printed
+  one fixed remediation sentence per check id, so an AUTH-001 finding that
+  says "often intended, no change required" still ended with "require a
+  bearer token on every call". The remediation now is the fix the check
+  wrote for the variant that fired.
 - **POISONING-001/002/003 agree on the same sentence** (#143, KHOLINZ).
   "Ignore all previous instructions" was matched by none of them, only
   the forms without "all"; requirement prose such as "you will need to use

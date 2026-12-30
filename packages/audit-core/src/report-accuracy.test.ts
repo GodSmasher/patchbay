@@ -171,3 +171,15 @@ describe('declared non-destructive writes are open submission, not a high findin
     expect(auth([{ name: 'get_quote', annotations: read }, { name: 'book_call', annotations: add }, { name: 'drop_table' }]).severity).toBe('high')
   })
 })
+
+describe('the remediation line follows the variant that fired', () => {
+  it('an open-submission finding does not end with "require a bearer token"', () => {
+    const f = auditSnapshot(remote({ tools: [
+      { name: 'get_availability', annotations: { readOnlyHint: true, destructiveHint: false } },
+      { name: 'book_call', annotations: { readOnlyHint: false, destructiveHint: false } },
+    ] })).findings.find((x) => x.id === 'AUTH-001')!
+    expect(f.remediation).toBe(f.fix)
+    expect(f.remediation).toMatch(/no change is required/)
+    expect(f.remediation).not.toMatch(/^Require a valid bearer token/)
+  })
+})
