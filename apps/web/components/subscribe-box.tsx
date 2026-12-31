@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { LiveNotice } from '@/lib/launch'
 
 type State =
   | { kind: 'idle' }
@@ -54,6 +55,7 @@ export function SubscribeBox({ page }: { page: string }) {
         </div>
       ) : (
         <form onSubmit={onSubmit}>
+          <LiveNotice className="mb-4" />
           <p className="text-ink font-medium mb-1">Get hosted monitoring first</p>
           <p className="text-sm text-ink-soft mb-4">
             Scheduled scans and change alerts for your MCP servers launch January 2027. Leave your

@@ -163,7 +163,12 @@ function enrichFinding(raw: CheckOutput, target: string): Finding {
     verification: raw.verification ?? meta.verification,
     affectedComponents: raw.affectedComponents ?? meta.affectedComponents.map(sub),
     reproductionSteps: raw.reproductionSteps ?? sub(meta.reproductionSteps),
-    remediation: raw.remediation ?? sub(meta.remediation),
+    // The check's own `fix` is written for the variant that fired ("no
+    // change required if open submission is intended"). The metadata text is
+    // one sentence per check id and contradicted it for variants like that
+    // ("require a bearer token on every call"). Reports print `remediation`,
+    // so it follows the variant; the metadata text is the fallback.
+    remediation: raw.remediation ?? (raw.fix && raw.fix.trim() ? raw.fix : sub(meta.remediation)),
   }
 }
 

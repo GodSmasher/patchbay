@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { GlowShape } from '@/components/glow'
 import { PricingPlans } from '@/components/pricing-plans'
+import { Launched } from '@/lib/launch'
 
 const Y = 'yes'
 const N = 'no'
@@ -25,7 +26,7 @@ const ROWS: [string, string, string, string, string][] = [
 const FAQ: { q: string; a: string }[] = [
   {
     q: 'When can I sign up?',
-    a: 'Hosted plans launch in January 2027. Until then you can claim a founding spot: email only, no card, one email at launch.',
+    a: 'Hosted plans open on January 1, 2027, at midnight US Eastern time. From then on you start directly, with 7 days free on the single plan.',
   },
   {
     q: 'What counts as an endpoint?',
@@ -61,7 +62,7 @@ export default function PricingPage() {
       <section className="relative">
         <GlowShape className="inset-x-0 top-[-30px] mx-auto h-[340px] w-[340px] lg:h-[460px] lg:w-[560px]" />
         <div className="relative z-10 mx-auto flex max-w-6xl flex-col items-center gap-6 px-5 pb-10 pt-20 text-center sm:px-8">
-          <span className="g-eyebrow">pricing · hosted plans coming soon</span>
+          <span className="g-eyebrow"><Launched before="pricing · hosted plans open january 1" after="pricing · hosted plans are live" /></span>
           <h1 className="text-[clamp(52px,9vw,104px)] leading-[.92]">
             the scan is free.
             <br />

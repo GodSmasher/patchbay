@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import Link from 'next/link'
+import { LiveNotice, useLaunched } from '@/lib/launch'
 import { CHECK_METADATA } from '@patchbay-nebius/audit-core/metadata'
 import { GlowShape, SEV_CLASS, gradeClass } from '@/components/glow'
 import { POSTS } from '../blog/_data'
@@ -58,6 +59,7 @@ const EXAMPLES = [
 ]
 
 export default function AuditPage() {
+  const live = useLaunched()
   const [url, setUrl] = useState('')
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [email, setEmail] = useState('')
@@ -454,7 +456,8 @@ export default function AuditPage() {
       <section id="waitlist" className="relative mx-auto mt-16 max-w-6xl scroll-mt-6 px-5 sm:px-8">
         <GlowShape className="inset-x-0 mx-auto top-4 h-[360px] w-[340px]  lg:h-[460px] lg:w-[520px]" delay={-3} />
         <div className="relative z-10 mx-auto flex min-h-[460px] max-w-xl flex-col items-center justify-center gap-4 text-center">
-          <span className="g-eyebrow">hosted scans · January 2027</span>
+          <LiveNotice className="w-full text-left" />
+          <span className="g-eyebrow">{live ? 'hosted scans · live' : 'hosted scans · January 2027'}</span>
           <h2 className="text-[clamp(40px,6vw,60px)] leading-none">get told when a server you trust changes.</h2>
           <p className="text-[15px] text-ink-soft">
             Scheduled rescans, drift alerts, history per server. Most servers on today&apos;s leaderboard

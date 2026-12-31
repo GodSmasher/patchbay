@@ -11,8 +11,11 @@ const nextConfig = {
   // longer necessary. Keeping it would pull esbuild (a runtime dep of the preflight
   // syntax check) through webpack's loaders and crash the build.
   poweredByHeader: false,
-  // Audit-product URLs sit under /audit so the root stays the hackathon
-  // page (frozen for Nebius judging). The CLI emits /audit/docs/<check-id>
+  // Builds made after the launch (1 Jan 2027, 00:00 US Eastern) render the
+  // live state into the HTML. See lib/launch.tsx.
+  env: { NEXT_PUBLIC_LAUNCHED: Date.now() >= Date.UTC(2027, 0, 1, 5, 0, 0) ? '1' : '' },
+  // The scanner is the front page. Its documentation keeps the /audit
+  // prefix every CLI version links to: the CLI emits /audit/docs/<check-id>
   // and /audit/api/report; both are served by the existing /docs and
   // /api/report handlers via rewrite, with no file moves.
   //
