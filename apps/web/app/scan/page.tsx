@@ -2,6 +2,7 @@
 
 import { useState, useEffect, type FormEvent } from 'react'
 import Link from 'next/link'
+import { LiveNotice } from '@/lib/launch'
 import { GlowShape, gradeClass } from '@/components/glow'
 
 interface ScanResult {
@@ -242,6 +243,7 @@ export default function ScanPage() {
             <div className="mt-4 max-w-2xl g-glass g-tint-o p-6">
               {watchState.kind === 'ok' ? (
                 <div>
+                  <LiveNotice className="mb-4" />
                   <p className="text-ink font-medium mb-1">You are on the early-access list.</p>
                   <p className="text-sm text-ink-soft">
                     Hosted monitoring (weekly change alerts for watched servers) launches January 2027.

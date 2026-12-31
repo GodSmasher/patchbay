@@ -2,12 +2,14 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { MONITOR_START_URL, useLaunched } from '@/lib/launch'
 
 /**
  * Plan cards for /pricing with the monthly / yearly switch. Hosted plans are
  * not live yet, so their buttons lead to the founding waitlist.
  */
 export function PricingPlans() {
+  const live = useLaunched()
   const [yearly, setYearly] = useState(false)
 
   return (
@@ -73,7 +75,9 @@ export function PricingPlans() {
             <li>Private auth headers</li>
             <li>Priority support</li>
           </ul>
-          <Link href="/early-access?ref=pricing-single" className="g-btn g-btn-w mt-auto">coming soon · join waitlist</Link>
+          {live
+            ? <a href={MONITOR_START_URL} className="g-btn g-btn-w mt-auto">start 7-day free trial</a>
+            : <Link href="/early-access?ref=pricing-single" className="g-btn g-btn-w mt-auto">opens january 1 · join waitlist</Link>}
         </div>
 
         <div className="g-glass g-tint-o relative flex flex-col gap-5 border-[rgba(255,138,85,.45)] p-6">
@@ -94,7 +98,9 @@ export function PricingPlans() {
             <li>Fleet overview</li>
             <li>Everything in single</li>
           </ul>
-          <Link href="/early-access?ref=pricing-team" className="g-btn g-btn-o mt-auto">coming soon · join waitlist</Link>
+          {live
+            ? <a href={MONITOR_START_URL} className="g-btn g-btn-o mt-auto">start</a>
+            : <Link href="/early-access?ref=pricing-team" className="g-btn g-btn-o mt-auto">opens january 1 · join waitlist</Link>}
         </div>
 
         <div className="g-glass flex flex-col gap-5 p-6">

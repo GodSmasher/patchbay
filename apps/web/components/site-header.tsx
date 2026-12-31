@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { MONITOR_START_URL, useLaunched } from '@/lib/launch'
 
 export const NAV = [
   { href: '/scan', label: 'scan' },
@@ -16,6 +17,7 @@ export const NPM = 'https://www.npmjs.com/package/@patchbay-nebius/agent'
 
 export function SiteHeader() {
   const path = usePathname() ?? ''
+  const live = useLaunched()
   const isOn = (href: string) => path === href || path.startsWith(href + '/')
 
   return (
@@ -47,9 +49,13 @@ export function SiteHeader() {
       </nav>
 
       <div className="flex items-center gap-2">
-        <Link href="/early-access" className="g-btn g-btn-w hidden sm:inline-flex">
-          join waitlist
-        </Link>
+        {live ? (
+          <a href={MONITOR_START_URL} className="g-btn g-btn-w hidden sm:inline-flex">start free trial</a>
+        ) : (
+          <Link href="/early-access" className="g-btn g-btn-w hidden sm:inline-flex">
+            join waitlist
+          </Link>
+        )}
         <details className="g-menu lg:hidden">
           <summary
             aria-label="Menu"
@@ -69,7 +75,7 @@ export function SiteHeader() {
                 github ↗
               </a>
             </nav>
-            <a href="/early-access" className="g-btn g-btn-w mt-auto py-4">join waitlist</a>
+            <a href={live ? MONITOR_START_URL : '/early-access'} className="g-btn g-btn-w mt-auto py-4">{live ? 'start free trial' : 'join waitlist'}</a>
           </div>
         </details>
       </div>

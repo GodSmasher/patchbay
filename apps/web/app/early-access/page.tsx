@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { GlowShape } from '@/components/glow'
 import { FoundingClaim } from '@/components/founding-claim'
+import { LiveNotice } from '@/lib/launch'
 import { claimedCount, FOUNDING_LIMIT, PRICE_FOUNDING, PRICE_MONTHLY, PRICE_REGULAR } from '@/lib/founding-store'
 
 export const runtime = 'nodejs'
@@ -57,6 +58,7 @@ export default async function EarlyAccessPage(
 
         <div className="relative z-10 mx-auto grid max-w-6xl gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-16 lg:pt-20">
           <div>
+            <LiveNotice className="mb-6" />
             <p className="g-eyebrow">founding offer · first {FOUNDING_LIMIT} teams</p>
             <h1 className="mt-6 text-[clamp(60px,10.5vw,128px)] leading-[.9]">
               <span className="block">be one of</span>

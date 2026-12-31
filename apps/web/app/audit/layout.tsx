@@ -5,7 +5,9 @@ import { SiteShell } from '@/components/site-shell'
 const TITLE = 'Audit your MCP server in 30 seconds · patchbay'
 const DESCRIPTION =
   'OAuth 2.1 / RFC 9728 / PKCE / tool poisoning — paste any public MCP endpoint, get a grade and findings in 30 seconds. No sign-up, no install. Free MIT-licensed CLI also available.'
-const PAGE_URL = 'https://patchbay-mcp.dev/audit'
+// The scanner is the site's front page; /audit serves the same page and
+// names the front page as its canonical address.
+const PAGE_URL = 'https://patchbay-mcp.dev/'
 const OG_IMAGE_ALT = 'patchbay — open-source security scanner for MCP servers'
 
 export const metadata: Metadata = {

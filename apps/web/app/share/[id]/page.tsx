@@ -22,7 +22,7 @@ export default async function SharePage(props: { params: Promise<{ id: string }>
       <header className="flex items-center justify-between py-5">
         <Link href="/" className="text-[15px] font-semibold tracking-tight">patchbay</Link>
         <nav className="flex items-center gap-4 text-xs text-ink-soft">
-          <Link href="/" className="hover:text-ink">Build your own</Link>
+          <Link href="/hackathon" className="hover:text-ink">Build your own</Link>
           <a href="https://github.com/GodSmasher/patchbay" className="hover:text-ink">GitHub</a>
         </nav>
       </header>
@@ -97,7 +97,7 @@ export default async function SharePage(props: { params: Promise<{ id: string }>
       )}
 
       <footer className="mt-10 border-t border-paper-line pt-4 text-xs text-ink-mute">
-        Reproduce or remix this at <Link href="/" className="text-ink hover:underline">patchbay-mcp.dev</Link>.
+        Reproduce or remix this at <Link href="/hackathon" className="text-ink hover:underline">patchbay-mcp.dev</Link>.
       </footer>
     </main>
   )
