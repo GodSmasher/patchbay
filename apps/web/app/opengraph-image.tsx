@@ -1,18 +1,20 @@
 import { ImageResponse } from 'next/og'
+import gradeStats from '../public/dashboard/grade-stats.json'
 
 export const runtime = 'edge'
-export const alt = 'patchbay — describe an integration, get a tested connector'
+export const alt = 'patchbay — open-source security scanner for MCP servers'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
 /**
- * Social share preview for patchbay. Rendered on the edge via Next.js
- * ImageResponse so Twitter/LinkedIn/Slack see a proper card instead of
- * a plain text link. Kept intentionally simple — one headline, one
- * subhead, three stat chips, no images (which the Edge runtime can't
- * load without extra fetches).
+ * Social share preview for patchbay-mcp.dev. The numbers come from the
+ * latest full crawl (public/dashboard/grade-stats.json), so the card moves
+ * with the leaderboard instead of going stale.
  */
 export default function Image() {
+  const n = (v: number) => v.toLocaleString('en-US')
+  const crawled = n(gradeStats.cohortSize)
+  const openWrites = n(gradeStats.authGap.heavyWriteNoAuth)
   return new ImageResponse(
     (
       <div
@@ -22,33 +24,38 @@ export default function Image() {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '72px 80px',
-          backgroundColor: '#faf7f2',
-          color: '#15110c',
+          padding: '64px 76px',
+          backgroundColor: '#050506',
+          backgroundImage:
+            'radial-gradient(circle at 18% 30%, rgba(255,122,61,0.38), rgba(255,122,61,0) 42%), radial-gradient(circle at 62% 8%, rgba(92,99,255,0.42), rgba(92,99,255,0) 46%), radial-gradient(circle at 96% 78%, rgba(240,190,60,0.22), rgba(240,190,60,0) 34%)',
+          color: '#f6f4f1',
           fontFamily: 'system-ui, sans-serif',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontSize: 32, fontWeight: 600, letterSpacing: '-0.01em' }}>patchbay</div>
-          <div style={{ fontSize: 20, color: '#766d5e', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            Nebius × NVIDIA Hackathon
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <div style={{ display: 'flex', width: 26, height: 26, borderRadius: 13, backgroundImage: 'linear-gradient(135deg, #ff7a3d, #5c63ff)' }} />
+            <div style={{ display: 'flex', fontSize: 30, fontWeight: 600, letterSpacing: '-0.01em' }}>patchbay</div>
+          </div>
+          <div style={{ display: 'flex', fontSize: 19, color: '#ffb38a', letterSpacing: '0.14em', textTransform: 'uppercase' }}>
+            MCP security audit
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', fontSize: 68, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.05 }}>
-            <span>Describe an integration.</span>
-            <span>Get a connector that already passed its tests.</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', fontSize: 92, fontWeight: 500, letterSpacing: '-0.035em', lineHeight: 0.98 }}>
+            <span>audit your</span>
+            <span>mcp server</span>
           </div>
-          <div style={{ display: 'flex', fontSize: 26, color: '#4a4238', lineHeight: 1.4, maxWidth: 980 }}>
-            Plans the integration, reads real API docs, writes TypeScript with tests, verifies in a Nebius sandbox with the network off.
+          <div style={{ display: 'flex', fontSize: 27, color: '#c9c5bf', lineHeight: 1.35, maxWidth: 900 }}>
+            Paste the endpoint, get a grade and the findings in 30 seconds. Free and open source. Hosted monitoring tells you when it changes.
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 24 }}>
-          <Stat label="green" value="90.2%" detail="core 20, 92 runs" />
-          <Stat label="first-try" value="52%" detail="no repair needed" />
-          <Stat label="per connector" value="$0.07" detail="Nemotron on Nebius" />
+        <div style={{ display: 'flex', gap: 20 }}>
+          <Stat value={crawled} label="public MCP servers crawled" />
+          <Stat value={openWrites} label="expose heavy-write tools, no auth advertised" accent />
+          <Stat value="30 s" label="to a grade, no sign-up" />
         </div>
       </div>
     ),
@@ -56,25 +63,22 @@ export default function Image() {
   )
 }
 
-function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
+function Stat({ value, label, accent }: { value: string; label: string; accent?: boolean }) {
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 4,
-        padding: '20px 28px',
-        borderRadius: 16,
-        backgroundColor: '#ffffff',
-        border: '1px solid #e5ddcf',
-        minWidth: 240,
+        gap: 6,
+        padding: '18px 26px',
+        borderRadius: 20,
+        backgroundColor: 'rgba(16,16,20,0.82)',
+        border: accent ? '1px solid rgba(255,138,85,0.6)' : '1px solid rgba(255,255,255,0.14)',
+        width: 336,
       }}
     >
-      <div style={{ display: 'flex', fontSize: 14, color: '#8d8372', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-        {label}
-      </div>
-      <div style={{ display: 'flex', fontSize: 44, fontWeight: 600, letterSpacing: '-0.02em' }}>{value}</div>
-      <div style={{ display: 'flex', fontSize: 16, color: '#766d5e' }}>{detail}</div>
+      <div style={{ display: 'flex', fontSize: 46, fontWeight: 500, letterSpacing: '-0.02em', color: accent ? '#ffb38a' : '#f6f4f1' }}>{value}</div>
+      <div style={{ display: 'flex', fontSize: 17, color: '#a8a39c', lineHeight: 1.3 }}>{label}</div>
     </div>
   )
 }
