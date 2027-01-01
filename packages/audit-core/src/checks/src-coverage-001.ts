@@ -72,15 +72,29 @@ export const srcCoverage001: Check = {
     const unreadNames = formatList(unread.map((entry) => entry.language))
     const supportedList = formatList([...READABLE_SOURCE_LANGUAGES])
     const share = totalFiles > 0 ? Math.round((unreadFiles / totalFiles) * 100) : 0
-    const details = unread.map((entry) => {
-      const entryShare = totalFiles > 0 ? Math.round((entry.files / totalFiles) * 100) : 0
-      const examples = entry.examples.length > 0
-        ? ` Examples: ${entry.examples.map((p) => `\`${p}\``).join(', ')}.`
-        : ''
-      return `- ${entry.language}: ${entry.files} ${entry.language} source ` +
-        `${entry.files === 1 ? 'file' : 'files'} (${entryShare}% of ${totalFiles} ` +
-        `source ${totalFiles === 1 ? 'file' : 'files'}).${examples}`
-    }).join('\n')
+    // The languages left out for being small still count in the unread total, so the
+    // remainder is named on its own line: a total that the listed languages cannot add
+    // up to reads as an arithmetic mistake.
+    const small = allUnread.filter((entry) => !unread.includes(entry))
+    const smallFiles = small.reduce((sum, entry) => sum + entry.files, 0)
+    const smallShare = totalFiles > 0 ? Math.round((smallFiles / totalFiles) * 100) : 0
+    const details = [
+      ...unread.map((entry) => {
+        const entryShare = totalFiles > 0 ? Math.round((entry.files / totalFiles) * 100) : 0
+        const examples = entry.examples.length > 0
+          ? ` Examples: ${entry.examples.map((p) => `\`${p}\``).join(', ')}.`
+          : ''
+        return `- ${entry.language}: ${entry.files} ${entry.language} source ` +
+          `${entry.files === 1 ? 'file' : 'files'} (${entryShare}% of ${totalFiles} ` +
+          `source ${totalFiles === 1 ? 'file' : 'files'}).${examples}`
+      }),
+      ...(smallFiles > 0
+        ? [`- other: ${smallFiles} unread source ${smallFiles === 1 ? 'file' : 'files'} ` +
+          `(${smallShare}% of ${totalFiles} source ${totalFiles === 1 ? 'file' : 'files'}) in ` +
+          `${small.length} ${small.length === 1 ? 'language' : 'languages'} below the ` +
+          `${SMALL_LANGUAGE_FILE_LIMIT}-file cutoff.`]
+        : []),
+    ].join('\n')
     const evidence = [
       `Source checks did not run on ${unreadNames}. The directory probe saw ${unreadFiles} ` +
         `unread source ${unreadFiles === 1 ? 'file' : 'files'} out of ${totalFiles} source ` +
