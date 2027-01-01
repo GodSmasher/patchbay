@@ -63,7 +63,7 @@ export function LiveNotice({ className = '' }: { className?: string }) {
     <div className={`g-glass g-tint-o flex flex-wrap items-center justify-between gap-3 rounded-2xl border-[rgba(255,138,85,.45)] p-4 ${className}`}>
       <p className="text-sm text-ink">
         <span className="font-display text-base">patchbay monitor is live.</span>{' '}
-        <span className="text-ink-soft">Daily rescans, change alerts and history for your MCP servers. 7 days free on the single plan.</span>
+        <span className="text-ink-soft">Scheduled rescans, change alerts and history for your MCP servers. 7 days free on the single plan.</span>
       </p>
       <a href={MONITOR_START_URL} className="g-btn g-btn-w">start free trial</a>
     </div>
