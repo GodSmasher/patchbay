@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
-import { Suspense } from 'react'
-import { PostHogProvider } from '@/components/posthog-provider'
+import Script from 'next/script'
 import './globals.css'
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://patchbay-mcp.dev'
@@ -30,17 +29,19 @@ export const metadata: Metadata = {
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  // PostHog Cloud (EU) — picked 2026-11-25 for the free-tier API.
-  // Autocaptures $pageview with UTM parameters as event properties.
-  // If NEXT_PUBLIC_POSTHOG_KEY is unset (dev builds without the var),
-  // the provider short-circuits and no requests are made.
+  // Umami Cloud, the same website id as the hosted monitor, so the public
+  // site and the monitor show up in one dashboard and a visit can be
+  // followed from the front page to sign-up. Cookieless; UTM parameters are
+  // read from the URL. The website id is not secret.
+  const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID || 'f49ceef8-1492-4db4-907a-57d4bb6fceee'
+  const umamiSrc = process.env.NEXT_PUBLIC_UMAMI_SRC || 'https://cloud.umami.is/script.js'
   return (
     <html lang="en">
       <body>
         {children}
-        <Suspense fallback={null}>
-          <PostHogProvider />
-        </Suspense>
+        {umamiWebsiteId && (
+          <Script data-website-id={umamiWebsiteId} src={umamiSrc} strategy="afterInteractive" />
+        )}
       </body>
     </html>
   )

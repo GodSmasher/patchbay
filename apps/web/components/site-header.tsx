@@ -50,7 +50,7 @@ export function SiteHeader() {
 
       <div className="flex items-center gap-2">
         {live ? (
-          <a href={MONITOR_START_URL} className="g-btn g-btn-w hidden sm:inline-flex">start free trial</a>
+          <a href={MONITOR_START_URL} data-umami-event="start-trial" data-umami-event-source="header" className="g-btn g-btn-w hidden sm:inline-flex">start free trial</a>
         ) : (
           <Link href="/early-access" className="g-btn g-btn-w hidden sm:inline-flex">
             join waitlist

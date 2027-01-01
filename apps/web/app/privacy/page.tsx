@@ -25,7 +25,7 @@ export default function PrivacyPage() {
               <li><strong>The MCP server URL you ask us to scan.</strong> Public endpoints only. We never scan anything behind a login.</li>
               <li><strong>Your email, only if you explicitly click Watch</strong> on a report, or submit the early-access form on a blog or docs page (we also store which page the form was on). Nothing on the <code>/scan</code> form is submitted before you press a button.</li>
             </ul>
-            <p className="mt-2">We do not run analytics, trackers, third-party scripts, or session recorders on this site. No cookies beyond what Vercel serves for routing.</p>
+            <p className="mt-2"><strong>Usage statistics without cookies.</strong> We use Umami Cloud to count page views and clicks on a few buttons. It sets no cookie, stores no IP address and does not follow you across sites. We run no ad trackers and no session recorders.</p>
           </div>
 
           <div>

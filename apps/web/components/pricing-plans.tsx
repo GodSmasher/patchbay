@@ -76,7 +76,7 @@ export function PricingPlans() {
             <li>Priority support</li>
           </ul>
           {live
-            ? <a href={MONITOR_START_URL} className="g-btn g-btn-w mt-auto">start 7-day free trial</a>
+            ? <a href={MONITOR_START_URL} data-umami-event="start-trial" data-umami-event-source="pricing-single" className="g-btn g-btn-w mt-auto">start 7-day free trial</a>
             : <Link href="/early-access?ref=pricing-single" className="g-btn g-btn-w mt-auto">opens january 1 · join waitlist</Link>}
         </div>
 
@@ -99,7 +99,7 @@ export function PricingPlans() {
             <li>Everything in single</li>
           </ul>
           {live
-            ? <a href={MONITOR_START_URL} className="g-btn g-btn-o mt-auto">start</a>
+            ? <a href={MONITOR_START_URL} data-umami-event="start-trial" data-umami-event-source="pricing-team" className="g-btn g-btn-o mt-auto">start</a>
             : <Link href="/early-access?ref=pricing-team" className="g-btn g-btn-o mt-auto">opens january 1 · join waitlist</Link>}
         </div>
 

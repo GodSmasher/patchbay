@@ -65,7 +65,7 @@ export function LiveNotice({ className = '' }: { className?: string }) {
         <span className="font-display text-base">patchbay monitor is live.</span>{' '}
         <span className="text-ink-soft">Scheduled rescans, change alerts and history for your MCP servers. 7 days free on the single plan.</span>
       </p>
-      <a href={MONITOR_START_URL} className="g-btn g-btn-w">start free trial</a>
+      <a href={MONITOR_START_URL} data-umami-event="start-trial" data-umami-event-source="live-notice" className="g-btn g-btn-w">start free trial</a>
     </div>
   )
 }
