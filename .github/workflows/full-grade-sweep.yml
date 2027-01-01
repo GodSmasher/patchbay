@@ -110,7 +110,17 @@ jobs:
             echo "No aggregate changes to commit"
           else
             git commit -m "chore(bench): full-grade sweep ${DATE}"
-            git push
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git rebase origin/main
+              if git push; then
+                exit 0
+              fi
+              echo "Push attempt ${attempt} was rejected; retrying after rebasing on latest main." >&2
+              sleep 5
+            done
+            echo "Failed to push sweep results after 3 attempts." >&2
+            exit 1
           fi
       - name: Step summary
         run: |
