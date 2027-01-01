@@ -4,9 +4,9 @@ import { PostHogProvider } from '@/components/posthog-provider'
 import './globals.css'
 
 const SITE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'https://patchbay-mcp.dev'
-const TITLE = 'patchbay — describe an integration, get a tested connector'
+const TITLE = 'patchbay — open-source security scanner for MCP servers'
 const DESCRIPTION =
-  'One sentence in. Tested TypeScript connector out. 90% green over 92 real runs on Nemotron + Nebius sandboxes.'
+  'Paste any public MCP endpoint and get a grade and the findings in 30 seconds. Free and MIT-licensed. Hosted monitoring rescans your servers and tells you when something changes.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
