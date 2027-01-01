@@ -49,7 +49,10 @@ beforeAll(() => {
   // (review 2026-12-14: published 0.15.1 lacked fixes the branch already had).
   const pack = (dir: string): string => {
     const out = execFileSync('npm', ['pack', '--json'], { cwd: dir, encoding: 'utf8' })
-    const filename = (JSON.parse(out) as Array<{ filename: string }>)[0]?.filename ?? ''
+    // npm <= 11 prints an array, newer npm an object keyed by package name.
+    const parsed = JSON.parse(out) as Array<{ filename?: string }> | Record<string, { filename?: string }>
+    const first = Array.isArray(parsed) ? parsed[0] : Object.values(parsed)[0]
+    const filename = first?.filename ?? ''
     if (!filename) throw new Error(`npm pack returned no filename: ${out}`)
     return resolve(dir, filename)
   }
