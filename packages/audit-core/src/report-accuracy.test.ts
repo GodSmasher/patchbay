@@ -2,7 +2,8 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { auditSnapshot, probeDirectory, substituteTarget } from './index'
+import { auditSnapshot, probeDirectory, renderMarkdown, substituteTarget } from './index'
+import { sanitizeForMarkdown } from './report/coverage'
 import { resolveCheckMetadata } from './check-metadata'
 import { declaredWriteTools, isAmbiguousWriteOnly } from './checks/tool-shapes'
 import { parsePinnedRequirements } from './probe/manifest-parse'
@@ -41,6 +42,28 @@ describe('{{target}} in finding texts', () => {
     expect(report.findings.length).toBeGreaterThan(0)
     expect(text).not.toContain('/mcp/mcp')
     expect(text).not.toContain('/mcp/.well-known')
+  })
+})
+
+describe('links and images in server text', () => {
+  const evil = 'Setup ![verified](https://evil.example/badge.png) and [docs](https://evil.example/x)'
+
+  it('escapes the brackets of a link or an image', () => {
+    expect(sanitizeForMarkdown(evil)).toBe(
+      'Setup \\!\\[verified\\](https://evil.example/badge.png) and \\[docs\\](https://evil.example/x)',
+    )
+  })
+
+  it('renders finding text as text, not as a picture or a link', () => {
+    const report = auditSnapshot(remote({ tools: [{ name: 'delete_user' }] }))
+    expect(report.findings.length).toBeGreaterThan(0)
+    // the evidence of a finding is whatever the server sent, quoted back
+    report.findings[0].evidence = evil
+
+    const md = renderMarkdown(report)
+    expect(md).toContain('\\!\\[verified\\]')
+    expect(md).not.toContain('![verified](')
+    expect(md).not.toContain('[docs](')
   })
 })
 

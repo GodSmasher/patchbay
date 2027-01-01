@@ -104,6 +104,11 @@ export function sanitizeForMarkdown(s: string, opts: { inline?: boolean } = {}):
       // A line break inside server text must not open a block element.
       .replace(/^(\s*)(#{1,6}\s|[-*+]\s|\d+[.)]\s|={3,}\s*$|-{3,}\s*$|\|)/, '$1\\$2')
       .replace(/```/g, '\\`\\`\\`')
-      .replace(/~~~/g, '\\~\\~\\~'))
+      .replace(/~~~/g, '\\~\\~\\~')
+      // A link or an image in server text would let the server put its own target or
+      // badge in a report someone pastes elsewhere, so its brackets are escaped too.
+      .replace(/\[/g, '\\[')
+      .replace(/\]/g, '\\]')
+      .replace(/!(?=\\\[)/g, '\\!'))
     .join('\n')
 }
