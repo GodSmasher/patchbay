@@ -16,7 +16,8 @@ export const alt = 'patchbay audit report'
  */
 export default async function Image({ params }: { params: { id: string } }) {
   const entry = await loadReport(params.id)
-  if (!entry) return genericCard()
+  // An uploaded report is whatever the caller sent: no grade on a patchbay card.
+  if (!entry || entry.source === 'cli') return genericCard()
 
   const report = applyRetirements(entry.body as AuditReport)
   const num = scoreReport(report)

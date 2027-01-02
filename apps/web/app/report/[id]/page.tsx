@@ -28,7 +28,11 @@ export async function generateMetadata(props: { params: Promise<{ id: string }> 
   } catch {
     // directory or stdio targets are not URLs; keep the raw target
   }
-  const title = `${host}: MCP security grade ${grade} (${num}/100) · patchbay`
+  // An uploaded report is whatever the caller sent. Its grade stays on the
+  // page, under the self-published note, and out of the link preview.
+  const title = entry.source === 'cli'
+    ? `${host}: self-published MCP audit report · patchbay`
+    : `${host}: MCP security grade ${grade} (${num}/100) · patchbay`
   const description = `patchbay audit report for ${host}. ${report.findings.length} findings across authentication, OAuth metadata, scopes and transport.`
   return {
     title,
@@ -76,6 +80,7 @@ export default async function ReportPage(props: { params: Promise<{ id: string }
   const grade = letterGrade(num)
   const color = gradeColor(grade)
   const watcherCount = await watchersForTarget(report.target)
+  const fromScan = entry.source === 'scan'
 
   const grouped = SEV_ORDER.reduce<Record<Severity, Finding[]>>((acc, s) => {
     acc[s] = report.findings.filter((f) => f.severity === s)
@@ -110,6 +115,22 @@ export default async function ReportPage(props: { params: Promise<{ id: string }
             </>
           )}
         </p>
+        {entry.source === 'cli' && (
+          <p className="mt-3 rounded border border-paper-line bg-paper-card px-3 py-2 text-xs text-ink-soft">
+            Self-published report. Somebody uploaded this result, for example with{' '}
+            <code className="font-mono">--publish</code>. patchbay did not run this scan and cannot
+            confirm it. For a result from our side,{' '}
+            <Link href="/" className="underline underline-offset-2 hover:text-ink">scan the server here</Link>.
+          </p>
+        )}
+        {!entry.source && (
+          <p className="mt-3 rounded border border-paper-line bg-paper-card px-3 py-2 text-xs text-ink-soft">
+            This report was stored before patchbay recorded where a report comes from, so it has no
+            badge.{' '}
+            <Link href="/" className="underline underline-offset-2 hover:text-ink">Scan the server again</Link>{' '}
+            for a current result.
+          </p>
+        )}
         {report.snapshot?.remote?.userAuthHeaderUsed && (
           <p className="mt-3 inline-flex items-center gap-2 rounded border border-paper-line bg-paper-card px-3 py-1.5 text-xs text-ink-soft">
             <span>Scanned with user-provided auth header.</span>
@@ -146,12 +167,13 @@ export default async function ReportPage(props: { params: Promise<{ id: string }
           </div>
         </section>
 
+        {fromScan && (
         <section className="mt-10 rounded-lg border border-paper-line bg-paper-card p-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-medium text-ink">Embed this badge</h2>
               <p className="mt-1 text-xs text-ink-mute">
-                Live-updates on every new <code className="font-mono">--publish</code> for this target.
+                Follows the latest scan of this target on patchbay-mcp.dev.
               </p>
             </div>
             <img
@@ -164,6 +186,7 @@ export default async function ReportPage(props: { params: Promise<{ id: string }
 {badgeMarkdown}
           </pre>
         </section>
+        )}
 
         {reportCoverage(report).notChecked.length > 0 && (
           <section className="mt-10 rounded-lg border border-paper-line bg-paper-card p-6">

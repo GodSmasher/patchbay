@@ -150,6 +150,7 @@ export async function POST(request: Request): Promise<Response> {
     summary: report.summary,
     storedAt: new Date().toISOString(),
     body: report,
+    source: 'scan',
   }
   await saveReport(stored)
 

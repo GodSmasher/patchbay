@@ -14,9 +14,16 @@ import { kv } from '@vercel/kv'
  *
  * Reads: `/report/[id]` fetches the JSON and renders it.
  *
- * Badge lookup: when a report is stored, we ALSO write a "latest-by-target"
- * pointer so `/api/badge/<target>` can resolve the current score for that
- * URL without the caller knowing the report id.
+ * Badge lookup: when OUR scan route stores a report, we also write a
+ * "latest-by-target" pointer so `/api/badge/<target>` can resolve the
+ * current score for that URL without the caller knowing the report id.
+ *
+ * Provenance: every entry carries `source`. `scan` means the scan ran on
+ * this server (`/api/scan`). `cli` means somebody posted the JSON to
+ * `/api/report`; that body is whatever the caller sent, so it gets a page
+ * under its id and nothing else. Only `scan` entries move the pointer and
+ * only `scan` entries are graded on a badge. Entries stored before the
+ * field existed have no source and are treated like `cli`.
  *
  * Storage:
  *  1. Vercel KV (Upstash Redis) when KV_REST_API_URL and KV_REST_API_TOKEN
@@ -35,10 +42,17 @@ export interface StoredReport {
   summary: Record<string, number>
   storedAt: string
   body: unknown
+  /** Who produced the body. See the provenance note above. */
+  source?: ReportSource
 }
 
+export type ReportSource = 'scan' | 'cli'
+
 const REPORT_PREFIX = 'patchbay:report:'
-const LATEST_PREFIX = 'patchbay:latest:'
+// The pointer got a new prefix together with `source`: pointers under the
+// old `patchbay:latest:` prefix could be set by anyone through
+// `/api/report` and are no longer read.
+const LATEST_PREFIX = 'patchbay:latest-scan:'
 const TTL_SECONDS = 60 * 60 * 24 * 90 // 90 days
 
 const memory = new Map<string, StoredReport>()
@@ -94,18 +108,26 @@ export function targetKey(target: string): string {
 }
 
 export async function saveReport(entry: StoredReport): Promise<void> {
+  const fromScan = entry.source === 'scan'
+  // The id is a hash of the body. A posted report with the same body as a
+  // report from our own scan must not take over that entry and strip its
+  // provenance.
+  if (!fromScan) {
+    const existing = await loadReport(entry.id)
+    if (existing?.source === 'scan') return
+  }
   if (kvAvailable()) {
     await kv.set(REPORT_PREFIX + entry.id, entry, { ex: TTL_SECONDS })
-    await kv.set(LATEST_PREFIX + targetKey(entry.target), entry.id, { ex: TTL_SECONDS })
+    if (fromScan) await kv.set(LATEST_PREFIX + targetKey(entry.target), entry.id, { ex: TTL_SECONDS })
     return
   }
   if (devFileAvailable()) {
     devWriteJson(devReportPath(entry.id), entry)
-    devWriteJson(devLatestPath(targetKey(entry.target)), { id: entry.id })
+    if (fromScan) devWriteJson(devLatestPath(targetKey(entry.target)), { id: entry.id })
     return
   }
   memory.set(entry.id, entry)
-  memoryLatest.set(targetKey(entry.target), entry.id)
+  if (fromScan) memoryLatest.set(targetKey(entry.target), entry.id)
 }
 
 export async function loadReport(id: string): Promise<StoredReport | null> {
@@ -119,19 +141,24 @@ export async function loadReport(id: string): Promise<StoredReport | null> {
   return memory.get(id) ?? null
 }
 
+/** Latest report for a target that came from a scan on this server. */
 export async function loadLatestForTarget(target: string): Promise<StoredReport | null> {
   const key = targetKey(target)
+  let id: string | null = null
   if (kvAvailable()) {
-    const id = await kv.get<string>(LATEST_PREFIX + key)
-    if (!id) return null
-    return loadReport(id)
+    id = await kv.get<string>(LATEST_PREFIX + key)
+  } else if (devFileAvailable()) {
+    id = devReadJson<{ id: string }>(devLatestPath(key))?.id ?? null
+  } else {
+    id = memoryLatest.get(key) ?? null
   }
-  if (devFileAvailable()) {
-    const pointer = devReadJson<{ id: string }>(devLatestPath(key))
-    if (!pointer) return null
-    return loadReport(pointer.id)
-  }
-  const id = memoryLatest.get(key)
   if (!id) return null
-  return memory.get(id) ?? null
+  const entry = await loadReport(id)
+  return entry?.source === 'scan' ? entry : null
+}
+
+/** A report by id, only when it came from a scan on this server. */
+export async function loadScanReport(id: string): Promise<StoredReport | null> {
+  const entry = await loadReport(id)
+  return entry?.source === 'scan' ? entry : null
 }
