@@ -87,6 +87,33 @@ describe('ANNOTATIONS-001', () => {
     expect(findings[0]?.evidence).not.toContain('delete_5')
   })
 
+  it('does not flag a read tool whose name mentions a write word as its object', () => {
+    expect(annotations001.run(snap([
+      { name: 'get_publish_status', annotations: { readOnlyHint: true } },
+      { name: 'aidelly_get_post', annotations: { readOnlyHint: true } },
+      { name: 'list_post_comments', annotations: { readOnlyHint: true } },
+      { name: 'preview_campaign_send', annotations: { readOnlyHint: true } },
+      { name: 'preview_context_update', annotations: { readOnlyHint: true } },
+      { name: 'mailbox_can_send', annotations: { readOnlyHint: true } },
+    ]))).toEqual([])
+  })
+
+  it('still flags a write behind a read verb when the name joins two actions', () => {
+    const findings = annotations001.run(snap([
+      { name: 'get_or_create_user', annotations: { readOnlyHint: true } },
+      { name: 'fetch_and_update_cache', annotations: { readOnlyHint: true } },
+    ]))
+    expect(findings[0]?.title).toContain('(2 tool(s))')
+  })
+
+  it('still flags a write verb that comes first', () => {
+    const findings = annotations001.run(snap([
+      { name: 'update_search_index', annotations: { readOnlyHint: true } },
+      { name: 'send_preview', annotations: { readOnlyHint: true } },
+    ]))
+    expect(findings[0]?.title).toContain('(2 tool(s))')
+  })
+
   it('does not fire with an empty tool list', () => {
     expect(annotations001.run(snap([]))).toEqual([])
   })
