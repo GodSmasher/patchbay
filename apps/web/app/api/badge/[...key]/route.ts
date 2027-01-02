@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { gradeColor, letterGrade, scoreReport, type LetterGrade, type Severity } from '@patchbay-nebius/audit-core'
-import { loadLatestForTarget } from '@/lib/report-store'
+import { loadLatestForTarget, loadScanReport } from '@/lib/report-store'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -8,21 +8,27 @@ export const dynamic = 'force-dynamic'
 /**
  * GET /api/badge/<target>.svg
  *
- * `<target>` is the MCP endpoint URL that was audited (percent-encoded).
- * Looks up the most recent report for that target and renders a letter-
- * grade badge as inline SVG. Shields.io-style layout so it blends in on
+ * `<target>` is the MCP endpoint URL that was audited (percent-encoded),
+ * or the id of a report. Looks up the most recent report for that target
+ * and renders a letter-grade badge as inline SVG. Only reports from a scan
+ * that ran on this server are graded; a report posted to `/api/report`
+ * never sets a badge, because its content is whatever the caller sent. Shields.io-style layout so it blends in on
  * READMEs and release notes.
  *
  * If no report exists for the target yet, returns a greyed-out "no scan"
  * badge so authors can embed the markdown now and it fills in after the
- * first --publish.
+ * first scan on patchbay-mcp.dev.
  */
+const REPORT_ID = /^[A-Za-z0-9_-]{10}$/
+
 export async function GET(_req: Request, props: { params: Promise<{ key: string[] }> }): Promise<Response> {
   const params = await props.params;
   const raw = (params.key ?? []).join('/')
   const target = decodeURIComponent(raw.replace(/\.svg$/, ''))
 
-  const entry = await loadLatestForTarget(target)
+  const entry = REPORT_ID.test(target)
+    ? await loadScanReport(target)
+    : await loadLatestForTarget(target)
   let grade: LetterGrade | null = null
   let numScore: number | null = null
   // Only a report with a reachable MCP server gets a grade on the badge.
@@ -45,7 +51,7 @@ export async function GET(_req: Request, props: { params: Promise<{ key: string[
   return new NextResponse(svg, {
     headers: {
       'content-type': 'image/svg+xml; charset=utf-8',
-      // Short cache so badges update within minutes of a fresh --publish,
+      // Short cache so badges update within minutes of a fresh scan,
       // but long enough that we do not get hammered by README re-renders.
       'cache-control': 'public, max-age=300, s-maxage=300',
     },

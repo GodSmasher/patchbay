@@ -16,6 +16,11 @@ const MAX_BODY_BYTES = 256 * 1024
  * Deliberately no auth. This is an opt-in publishing endpoint: the CLI
  * only hits it when the user passes `--publish`. Anyone who knows the id
  * can view the report.
+ *
+ * Because there is no auth, the body is whatever the caller sent. It is
+ * stored with `source: 'cli'`: it gets a page under its id, marked as
+ * self-published, and it never sets a badge. Badges only follow scans that
+ * ran on this server (`/api/scan`).
  */
 export async function POST(request: Request): Promise<Response> {
   const raw = await request.text()
@@ -42,6 +47,7 @@ export async function POST(request: Request): Promise<Response> {
     summary: report.summary,
     storedAt: new Date().toISOString(),
     body: parsed,
+    source: 'cli',
   }
   await saveReport(entry)
 
