@@ -1,4 +1,4 @@
-import type { AuditReport, TargetSnapshot } from '../types'
+import type { AuditReport, TargetSnapshot, ToolDescriptor } from '../types'
 
 /**
  * What a scan did NOT see. "0 findings" is only a statement about the
@@ -38,6 +38,9 @@ export function describeCoverage(snapshot: TargetSnapshot | undefined): Coverage
       notChecked.push(`tools, tool descriptions, annotations and tool calls: ${why}`)
     } else if (r.toolsListIncomplete) {
       notChecked.push(`tools after page ${r.toolsListIncomplete.pagesRead} of the tool list: ${oneLine(r.toolsListIncomplete.reason, 160)}`)
+    } else {
+      const late = lateToolsNote(r.advertisedCapabilities, r.tools)
+      if (late) notChecked.push(late)
     }
     return { evaluated: true, notChecked }
   }
@@ -53,6 +56,9 @@ export function describeCoverage(snapshot: TargetSnapshot | undefined): Coverage
       notChecked.push(`tools, tool descriptions and annotations: ${s.toolsListError ? `tools/list was refused (${oneLine(s.toolsListError, 120)})` : 'tools/list was not answered'}`)
     } else if (s.toolsListIncomplete) {
       notChecked.push(`tools after page ${s.toolsListIncomplete.pagesRead} of the tool list: ${oneLine(s.toolsListIncomplete.reason, 160)}`)
+    } else {
+      const late = lateToolsNote(undefined, s.tools)
+      if (late) notChecked.push(late)
     }
   }
   return { evaluated: true, notChecked }
@@ -60,6 +66,40 @@ export function describeCoverage(snapshot: TargetSnapshot | undefined): Coverage
 
 export function reportCoverage(report: Pick<AuditReport, 'snapshot'>): Coverage {
   return describeCoverage(report.snapshot)
+}
+
+/**
+ * A server can add tools after the first tools/list: it advertises
+ * `capabilities.tools.listChanged`, or a tool it did show says it loads,
+ * enables or unlocks more. The scan reads the first list and never calls a
+ * tool, so the tools that appear afterwards were never seen, and a report
+ * that stayed silent would call a partly seen server clean.
+ */
+const LATE_TOOL_CAPABILITY =
+  'more tools can appear after the first list: the server advertises tools.listChanged, and the scan reads the list once without calling a tool'
+const LATE_TOOL_WORDING =
+  /\b(load|loads|loading|enable|enables|enabling|unlock|unlocks|unlocking|activate|activates|activating|install|installs|installing|discover|discovers|discovering)\b[^.]{0,60}\b(tools?|packs?|catalogs?|catalogues?|capabilities)\b/i
+
+function lateToolsNote(
+  capabilities: Record<string, unknown> | undefined,
+  tools: readonly ToolDescriptor[] | undefined,
+): string | undefined {
+  const toolsCapability = capabilities?.tools
+  if (
+    typeof toolsCapability === 'object' &&
+    toolsCapability !== null &&
+    (toolsCapability as { listChanged?: unknown }).listChanged === true
+  ) {
+    return LATE_TOOL_CAPABILITY
+  }
+  const loader = tools?.find((tool) => LATE_TOOL_WORDING.test(`${tool.name} ${tool.description ?? ''}`))
+  if (loader) {
+    return (
+      `more tools can appear after the first list: \`${oneLine(loader.name, 60)}\` says it adds ` +
+      'further tools, and the scan never calls a tool'
+    )
+  }
+  return undefined
 }
 
 /**

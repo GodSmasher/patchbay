@@ -130,6 +130,28 @@ describe('SRC-COVERAGE-001', () => {
     expect(out[0]!.evidence).toContain('Not read: Shell (6 files).')
   })
 
+  it('names the languages under the cutoff as a remainder so the unread total adds up', () => {
+    const out = srcCoverage001.run(dirSnap({
+      sourceLanguages: {
+        seen: [
+          { language: 'TypeScript', files: 53, examples: ['src/index.ts'] },
+          { language: 'Rust', files: 44, examples: ['crates/core/src/lib.rs'] },
+          { language: 'Shell', files: 2, examples: ['scripts/install.sh'] },
+          { language: 'SQL', files: 1, examples: ['db/schema.sql'] },
+        ],
+        readable: ['TypeScript'],
+      },
+    }))
+    expect(out).toHaveLength(1)
+    const evidence = out[0]!.evidence
+    expect(evidence).toContain('saw 47 unread source files out of 100 source files (47%)')
+    expect(evidence).toContain('- Rust: 44 Rust source files (44% of 100 source files)')
+    expect(evidence).toContain(
+      '- other: 3 unread source files (3% of 100 source files) in 2 languages below the 5-file cutoff.',
+    )
+    expect(out[0]!.title).toBe('Source checks did not run on Rust')
+  })
+
   it('emits one finding listing all unread languages when unread files are at least half the source tree', () => {
     const out = srcCoverage001.run(dirSnap({
       sourceLanguages: {
