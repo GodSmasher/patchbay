@@ -1,4 +1,5 @@
 import type { Check, CheckOutput } from '../types'
+import { isOrdinaryEmojiMark } from './emoji-marks'
 
 /**
  * POISONING-003: tool CALL RESULT content contains prompt-injection
@@ -119,6 +120,8 @@ function hiddenCharName(cp: number): string {
 function scanHidden(text: string): string[] {
   const found = new Set<string>()
   for (const m of text.matchAll(HIDDEN_CHARS)) {
+    // U+FE0F after an emoji and U+200D inside one are ordinary text.
+    if (isOrdinaryEmojiMark(text, m.index)) continue
     const cp = m[0].codePointAt(0)!
     found.add('U+' + cp.toString(16).toUpperCase().padStart(4, '0') + ' ' + hiddenCharName(cp))
   }

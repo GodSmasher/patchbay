@@ -1,5 +1,17 @@
 # @patchbay-nebius/audit-core
 
+## 0.17.6 (2027-01-02)
+
+### Fixed
+- **POISONING-001/002/003 reported ordinary emoji as hidden Unicode.**
+  The variation selector U+FE0F after a symbol ("⚠️", "1️⃣") and the
+  zero-width joiner U+200D inside an emoji ("👨‍💻") are invisible on their
+  own, and a tool description with an emoji in it got a high finding for
+  "hidden characters". Both are now ordinary text in that position. Still
+  reported: a selector with no emoji before it, a run of several selectors
+  behind one character, a joiner that is not between two pictographs, and
+  every other zero-width or bidi character.
+
 ## 0.17.5 (2026-12-31)
 
 Thanks to the people who sent changes and reviews for this release:
