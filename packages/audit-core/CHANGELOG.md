@@ -11,6 +11,13 @@
   reported: a selector with no emoji before it, a run of several selectors
   behind one character, a joiner that is not between two pictographs, and
   every other zero-width or bidi character.
+- **ANNOTATIONS-001 reported read tools as contradicting their name.**
+  `get_publish_status`, `list_post_comments` or `preview_campaign_send`
+  with `readOnlyHint: true` got a high finding because the name contains
+  "publish", "post" or "send". When a read verb (get, list, preview, can,
+  check, ...) stands before the write word, that word is the thing being
+  read and the hint is consistent. `get_or_create_user` and names that
+  start with the write verb are still reported.
 
 ## 0.17.5 (2026-12-31)
 

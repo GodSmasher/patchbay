@@ -67,7 +67,11 @@ export const annotations001: Check = {
         // non-destructive tools without asking will run this one too.
         notes.push({ tool: t.name, why: 'name contains "' + effectful + '" and destructiveHint is false' })
       }
-      if (strongWrite && t.annotations.readOnlyHint === true) {
+      // `get_publish_status`, `list_post_comments`, `preview_campaign_send`,
+      // `can_send`: the name starts its action with a read verb and the
+      // write word after it is the thing being read. readOnlyHint: true is
+      // consistent with such a name.
+      if (strongWrite && t.annotations.readOnlyHint === true && !readsAbout(n, strongWrite)) {
         liars.push({ tool: t.name, why: 'name contains "' + strongWrite + '" but readOnlyHint is true' })
       }
     }
@@ -125,6 +129,29 @@ const STRONG_WRITE_VERBS = [
   'delete', 'drop', 'remove', 'purge', 'erase', 'wipe', 'destroy',
   'transfer', 'pay', 'charge', 'refund', 'withdraw', 'move',
 ]
+
+// Verbs that only look. A write word that comes after one of these in a
+// tool name is its object ("get the post", "preview the send").
+const READ_VERBS = new Set([
+  'get', 'list', 'read', 'fetch', 'search', 'find', 'query', 'lookup',
+  'show', 'view', 'describe', 'inspect', 'preview', 'check', 'can', 'is',
+  'has', 'count', 'validate', 'verify', 'estimate', 'simulate', 'explain',
+  'compare', 'diff',
+])
+
+/**
+ * True when a read verb stands before the write word in the tool name and
+ * nothing joins the two as separate actions. `get_or_create_user` and
+ * `fetch_and_update` still count as writes.
+ */
+function readsAbout(name: string, writeVerb: string): boolean {
+  const tokens = name.split(/[_\-/]/)
+  const at = tokens.indexOf(writeVerb)
+  if (at <= 0) return false
+  const lead = tokens.slice(0, at)
+  if (lead.includes('or') || lead.includes('and') || lead.includes('then')) return false
+  return lead.some((token) => READ_VERBS.has(token))
+}
 
 function matchesAny(haystack: string, verbs: string[]): string | undefined {
   for (const v of verbs) {
