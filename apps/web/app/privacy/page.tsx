@@ -35,7 +35,7 @@ export default function PrivacyPage() {
 
           <div>
             <h2 className="text-xl font-semibold text-ink mb-2">Who sees it</h2>
-            <p>Sarah Vogel (the founder). No employees, no shared access, no third-party processors beyond the infrastructure vendors needed to run the site (Vercel for hosting, Upstash for KV storage). We do not share your email with anyone, do not sell it and will not ever.</p>
+            <p>Sarah Vogel (the founder). No employees, no shared access, no third-party processors beyond the infrastructure vendors needed to run the site (Vercel for hosting, Upstash for KV storage, Umami Cloud for cookieless usage statistics). We do not share your email with anyone, do not sell it and will not ever.</p>
           </div>
 
           <div>

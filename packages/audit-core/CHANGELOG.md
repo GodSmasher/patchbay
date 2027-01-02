@@ -49,6 +49,10 @@ external review of 0.17.2.
 
 ## 0.17.4 (2026-12-30)
 
+Thanks to @andreimerlescu, who ran patchbay against his own server and
+reported the doubled `/mcp/mcp` address, the 503 shown as "did not respond",
+the TRANSPORT-002 text and the read-only label that ignored annotations.
+
 ### Fixed
 - **Finding texts named addresses that do not exist.** `affected` and the
   reproduction steps joined the target with `/mcp` and `/.well-known/...`
@@ -106,7 +110,8 @@ most in the sweep of 2026-12-30.
 
 ## 0.17.3 (2026-12-30)
 
-Fixes from an external review of 0.17.2. Two of them are security fixes in
+Fixes from an external review of 0.17.2 by Maksim Galatin, CODE Eternal
+(https://aifa.works). Two of them are security fixes in
 the scanner itself; update if you scan with `--auth-header` or print
 reports for servers you do not control.
 
